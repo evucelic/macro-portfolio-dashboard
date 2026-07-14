@@ -1,0 +1,14 @@
+name: buysignal
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas
+  - pandas-market-calendars
+  - lxml
+  - requests
+  - ipykernel
+  - pip
+  - pip:
+      - yfinance>=1.4
+      - selenium
