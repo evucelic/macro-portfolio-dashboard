@@ -6,6 +6,7 @@ dependencies:
   - pandas
   - pandas-market-calendars
   - lxml
+  - openpyxl
   - requests
   - ipykernel
   - pip

@@ -13,6 +13,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
+from collectors.freshness import refreshed_today
 from config import (
     FEDWATCH_CSV,
     FEDWATCH_URL,
@@ -196,6 +197,10 @@ def latest_fedwatch(
     filepath: Path | str = FEDWATCH_CSV,
 ) -> pd.DataFrame:
     return pd.read_csv(filepath, parse_dates=["meeting_date"])
+
+
+def should_refresh(filepath: Path | str = FEDWATCH_CSV) -> bool:
+    return not refreshed_today(filepath)
 
 
 if __name__ == "__main__":
