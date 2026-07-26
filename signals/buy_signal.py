@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 
 from signals import margin_signal, market_signal, rate_signal, sector_signal, vix_signal
 from signals.base import SubSignal
+
+SIGNAL_LOCK = threading.Lock()
 
 
 @dataclass
@@ -24,46 +27,41 @@ def _alert_state(subsignals: list[SubSignal], missing_signals: list[str]) -> tup
     return "strong", "STRONG: all required signals passed."
 
 
-def compute_signal(vix: float | None = None) -> BuySignal:
+def compute_signal(vix: float | None = None, allow_refresh: bool = True) -> BuySignal:
+    with SIGNAL_LOCK:
+        return _compute_signal(vix, allow_refresh)
+
+
+def _compute_signal(vix: float | None, allow_refresh: bool) -> BuySignal:
     subsignals: list[SubSignal] = []
     missing_signals: list[str] = []
 
     try:
-        subsignals.append(vix_signal.score(vix))
-    except NotImplementedError:
-        missing_signals.append("vix")
+        subsignals.append(vix_signal.score(vix, allow_refresh=allow_refresh))
     except Exception as exc:
         missing_signals.append("vix")
         print(f"signal skipped (vix: {type(exc).__name__}: {exc})")
 
     try:
         subsignals.append(rate_signal.score())
-    except NotImplementedError:
-        missing_signals.append("fed_rate")
     except Exception as exc:
         missing_signals.append("fed_rate")
         print(f"signal skipped (fed_rate: {type(exc).__name__}: {exc})")
 
     try:
         subsignals.append(margin_signal.score())
-    except NotImplementedError:
-        missing_signals.append("margin_debt")
     except Exception as exc:
         missing_signals.append("margin_debt")
         print(f"signal skipped (margin_debt: {type(exc).__name__}: {exc})")
 
     try:
-        subsignals.append(market_signal.score())
-    except NotImplementedError:
-        missing_signals.append("market_dip")
+        subsignals.append(market_signal.score(allow_refresh=allow_refresh))
     except Exception as exc:
         missing_signals.append("market_dip")
         print(f"signal skipped (market_dip: {type(exc).__name__}: {exc})")
 
     try:
         subsignals.append(sector_signal.score())
-    except NotImplementedError:
-        missing_signals.append("sector")
     except Exception as exc:
         missing_signals.append("sector")
         print(f"signal skipped (sector: {type(exc).__name__}: {exc})")

@@ -1,0 +1,20 @@
+services:
+  cfbypass:
+    image: ghcr.io/sarperavci/cloudflarebypassforscraping:latest
+    container_name: cfbypass
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  bot:
+    build: .
+    image: ghcr.io/evucelic/buy-signal:latest
+    container_name: buysignal-bot
+    env_file: .env
+    environment:
+      - CF_BYPASS_HOST=cfbypass
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - cfbypass
+    restart: unless-stopped
