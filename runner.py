@@ -12,22 +12,20 @@ triggers one real refresh, not one per tick. VIX is tracked across all of 04:00-
 moves in extended hours too).
 """
 
-import subprocess
 import sys
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from time import monotonic, sleep
 from zoneinfo import ZoneInfo
 
 import pandas_market_calendars as mcal
 import requests
 
-from buy_signal import compute_signal
-from config import CF_BYPASS_CONTAINER, CF_BYPASS_IMAGE, CF_BYPASS_PORT, CF_BYPASS_URL, TICK_INTERVAL_SEC
+from config import CF_BYPASS_URL, TICK_INTERVAL_SEC
+from signals.buy_signal import compute_signal
 
 ET = ZoneInfo("America/New_York")
 _NYSE = mcal.get_calendar("XNYS")
 
-PREMARKET_OPEN = time(4, 0)          # extended hours start (ET)
 EXTENDED_AFTER = timedelta(hours=4)  # after-hours run 4h past the close
 
 CLOSED, PRE_MARKET, REGULAR, AFTER_HOURS = "closed", "pre_market", "regular", "after_hours"
@@ -58,7 +56,7 @@ def market_session(now: datetime | None = None) -> str:
 
 
 def _cf_bypass_ready(timeout: float = 30.0) -> bool:
-    """Poll the bypass service until it accepts connections, or give up after `timeout`s."""
+    """Poll the (compose-managed, always-running) bypass service until it accepts connections."""
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         try:
@@ -66,39 +64,8 @@ def _cf_bypass_ready(timeout: float = 30.0) -> bool:
             return True
         except requests.exceptions.ConnectionError:
             sleep(1)
-    print(f"{CF_BYPASS_CONTAINER} never became reachable at {CF_BYPASS_URL}")
+    print(f"cfbypass never became reachable at {CF_BYPASS_URL}")
     return False
-
-
-def _ensure_cf_bypass_running() -> bool:
-    """Start the local Cloudflare-bypass container (for margin_debt) if it isn't up."""
-    name_filter = f"name=^{CF_BYPASS_CONTAINER}$"
-    try:
-        running = subprocess.run(
-            ["docker", "ps", "-q", "-f", name_filter],
-            capture_output=True, text=True, timeout=10,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        print(f"docker unavailable ({type(exc).__name__}); skipping margin-debt refresh.")
-        return False
-
-    if running.stdout.strip():
-        return True
-
-    # `docker start` on a stopped container can leave stale X11/Xvfb state behind
-    # (the image runs a headed browser internally); recreate it fresh instead.
-    subprocess.run(["docker", "rm", "-f", CF_BYPASS_CONTAINER], capture_output=True, text=True, timeout=10)
-
-    print(f"Starting {CF_BYPASS_CONTAINER} container for margin-debt scraping...")
-    result = subprocess.run(
-        ["docker", "run", "-d", "--name", CF_BYPASS_CONTAINER,
-         "-p", f"{CF_BYPASS_PORT}:8000", CF_BYPASS_IMAGE],
-        capture_output=True, text=True, timeout=60,
-    )
-    if result.returncode != 0:
-        print(f"Failed to start {CF_BYPASS_CONTAINER}: {result.stderr.strip()}")
-        return False
-    return _cf_bypass_ready()
 
 
 def refresh_macro() -> None:
@@ -111,8 +78,7 @@ def refresh_macro() -> None:
     if sectors.should_refresh():
         sectors.update_sector_data()
 
-    # should_refresh() skips most of the month, so the container starts on demand.
-    if margin_debt.should_refresh() and _ensure_cf_bypass_running():
+    if margin_debt.should_refresh() and _cf_bypass_ready():
         margin_debt.update_margin_debt_data()
 
 
@@ -149,15 +115,27 @@ def report(result, session: str, now_et: datetime | None = None) -> None:
         print(f"    - {s.name:12s} {status:4s} {s.state:11s} {s.detail}")
 
 
-def run_forever(interval_sec: float = TICK_INTERVAL_SEC) -> None:
-    """Tick every interval_sec, forever. A failing tick is logged and skipped, not fatal."""
+def run_forever(interval_sec: float = TICK_INTERVAL_SEC, on_tick=None) -> None:
+    """Tick every interval_sec, forever. A failing tick is logged and skipped, not fatal.
+
+    If given, on_tick(result, error) is called after every attempt (result is tick()'s return,
+    None when the market's closed or the tick failed; error is the caught exception, or None).
+    A failing callback is itself logged and skipped, same as a failing tick.
+    """
     print(f"Runner starting: tick every {interval_sec / 60:.0f}m (Ctrl+C to stop).")
     try:
         while True:
+            result, error = None, None
             try:
-                tick()
+                result = tick()
             except Exception as exc:
+                error = exc
                 print(f"[{_stamp(_now_et())}] tick failed ({type(exc).__name__}: {exc}); retrying next cycle.")
+            if on_tick is not None:
+                try:
+                    on_tick(result, error)
+                except Exception as exc:
+                    print(f"[{_stamp(_now_et())}] on_tick callback failed ({type(exc).__name__}: {exc})")
             sleep(interval_sec)
     except KeyboardInterrupt:
         print("Runner stopped.")
