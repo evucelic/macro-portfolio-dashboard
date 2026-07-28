@@ -38,14 +38,16 @@ def score() -> SubSignal:
         "1y": _meeting(df, "one_year"),
     }
 
-    ease, no_change, hike = _probabilities(meetings["1y"])
+    ease, no_change, hike = _probabilities(meetings["nearest"])
 
     if hike > max(ease, no_change):
         state = "hiking"
     elif ease > max(no_change, hike):
         state = "cutting"
+    elif no_change > max(ease, hike):
+        state = "no_change"
     else:
-        state = "flat"
+        state = "flat"  # a tie
 
     detail = " | ".join(
         _format_meeting(label, meeting)

@@ -4,6 +4,14 @@ services:
     container_name: cfbypass
     ports:
       - "8000:8000"
+    environment:
+      - WORKERS=1
+    shm_size: 2g
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.5'
     restart: unless-stopped
 
   bot:
