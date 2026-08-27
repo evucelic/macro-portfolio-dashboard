@@ -24,6 +24,10 @@ from config import (
 _RECENT_WINDOW = "5d"  # a few days to have some leeway with failing to fetch
 
 
+class InsufficientHistory(Exception):
+    """The cache holds fewer trading days than the longest configured lookback needs."""
+
+
 def _download_closes(period: str) -> pd.DataFrame | None:
     """Hourly closes for all INDEX_TICKERS as a UTC-indexed DataFrame, or None if empty."""
     time.sleep(random.uniform(*FETCH_JITTER_SEC))   # jitter so hourly pulls aren't periodic
@@ -74,13 +78,18 @@ def latest_changes(filepath: Path = MARKET_CSV) -> dict[str, dict[str, float]] |
     df = pd.read_csv(filepath, index_col=0)
     df.index = pd.to_datetime(df.index, utc=True)
     # Index bars only cover regular NYSE hours (13:30-20:00 UTC), so a UTC calendar date is
-    # always the same as the ET trading date — grouping by it needs no timezone conversion.
+    # always the same as the ET trading date; grouping by it needs no timezone conversion.
     # Today's (possibly partial) date is its own last row, so its "close" is the live price.
     daily = df.groupby(df.index.date).last()
 
     changes = {}
     for name in INDEX_TICKERS:
         closes = daily[name].dropna()
+        if len(closes) <= MARKET_MONTHLY_LOOKBACK_DAYS:
+            raise InsufficientHistory(
+                f"{name}: {len(closes)} trading days cached, "
+                f"{MARKET_MONTHLY_LOOKBACK_DAYS + 1} needed for the monthly change"
+            )
         latest = closes.iloc[-1]
         changes[name] = {
             "daily": latest / closes.iloc[-2] - 1,
