@@ -1,4 +1,6 @@
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from time import monotonic, sleep, time as wall_time
 from zoneinfo import ZoneInfo
@@ -67,42 +69,65 @@ def _cf_bypass_ready(timeout: float = 30.0) -> bool:
     return False
 
 
+def _no_precondition() -> str | None:
+    return None
+
+
+def _cf_bypass_precondition() -> str | None:
+    if _cf_bypass_ready():
+        return None
+    return f"cfbypass service unreachable at {CF_BYPASS_URL}"
+
+
+@dataclass(frozen=True)
+class MacroCollector:
+    name: str
+    should_refresh: Callable[[], bool]
+    update: Callable[[], str | None]
+    precondition: Callable[[], str | None] = field(default=_no_precondition)
+
+
+def _macro_collectors() -> list[MacroCollector]:
+    from collectors import fed_rate, margin_debt, sectors, valuations, yield_curve
+
+    return [
+        MacroCollector("fed_rate", fed_rate.should_refresh, fed_rate.update_fed_rate_data),
+        MacroCollector("sector", sectors.should_refresh, sectors.update_sector_data),
+        MacroCollector("yield_curve", yield_curve.should_refresh, yield_curve.update_yield_curve_data),
+        MacroCollector("valuations", valuations.should_refresh, valuations.update_valuations_data),
+        MacroCollector(
+            "margin_debt",
+            margin_debt.should_refresh,
+            margin_debt.update_margin_debt_data,
+            _cf_bypass_precondition,
+        ),
+    ]
+
+
 def refresh_macro(force: bool = False) -> list[tuple[str, str]]:
-    from collectors import fed_rate, margin_debt, sectors
-
     failed = []
-
-    if force or fed_rate.should_refresh():
-        error = fed_rate.update_fed_rate_data()
+    for collector in _macro_collectors():
+        if not (force or collector.should_refresh()):
+            continue
+        error = collector.precondition() or collector.update()
         if error:
-            failed.append(("fed_rate", error))
-
-    if force or sectors.should_refresh():
-        error = sectors.update_sector_data()
-        if error:
-            failed.append(("sector", error))
-
-    if force or margin_debt.should_refresh():
-        if not _cf_bypass_ready():
-            failed.append(("margin_debt", f"cfbypass service unreachable at {CF_BYPASS_URL}"))
-        else:
-            error = margin_debt.update_margin_debt_data()
-            if error:
-                failed.append(("margin_debt", error))
-
+            failed.append((collector.name, error))
     return failed
 
 
 def tick(now: datetime | None = None):
+    from collectors import margin_debt
+
     now = _now_et(now)
     session = market_session(now)
     if session == CLOSED and not vix_active_window(now):
-        print(f"[{_stamp(now)}] Market closed, VIX quiet — idle.")
+        print(f"[{_stamp(now)}] Market closed, VIX quiet; idle.")
         return None
 
     result = compute_signal()
     current_vix = next((signal for signal in result.subsignals if signal.name == "vix"), None)
-    if current_vix is not None and (session in (PRE_MARKET, AFTER_HOURS) or current_vix.passes):
+    vix_driven_refresh = current_vix is not None and (session in (PRE_MARKET, AFTER_HOURS) or current_vix.passes)
+    if vix_driven_refresh or margin_debt.should_refresh():
         refresh_macro()
 
     report(result, session, now)
@@ -116,7 +141,7 @@ def _stamp(now_et: datetime) -> str:
 def report(result, session: str, now_et: datetime | None = None) -> None:
     now_et = _now_et(now_et)
     print(f"[{_stamp(now_et)}] session={session}")
-    print(f"  Alert: {result.state.upper()}  (passing {result.passing_count}/{len(result.subsignals)}; score {result.score:+.2f})")
+    print(f"  Alert: {result.state.upper()}  (passing {result.passing_count}/{result.required_count}; score {result.score:+.2f})")
     print(f"  Rule: {result.detail}")
     if result.missing_signals:
         print(f"  Missing: {', '.join(result.missing_signals)}")

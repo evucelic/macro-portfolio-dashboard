@@ -18,6 +18,10 @@ from config import (
 _RECENT_WINDOW = "5d"
 
 
+class InsufficientHistory(Exception):
+    pass
+
+
 def _download_closes(period: str) -> pd.DataFrame | None:
     time.sleep(random.uniform(*FETCH_JITTER_SEC))   # so the hourly requests aren't on a fixed schedule
     data = yf.download(
@@ -69,6 +73,11 @@ def latest_changes(filepath: Path = MARKET_CSV) -> dict[str, dict[str, float]] |
     changes = {}
     for name in INDEX_TICKERS:
         closes = daily[name].dropna()
+        if len(closes) <= MARKET_MONTHLY_LOOKBACK_DAYS:
+            raise InsufficientHistory(
+                f"{name}: {len(closes)} trading days cached, "
+                f"{MARKET_MONTHLY_LOOKBACK_DAYS + 1} needed for the monthly change"
+            )
         latest = closes.iloc[-1]
         changes[name] = {
             "daily": latest / closes.iloc[-2] - 1,

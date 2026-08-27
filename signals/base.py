@@ -13,6 +13,8 @@ class SubSignal:
     detail: str
     passes: bool = False
     table: str | None = None
+    advisory: bool = False
+    footer: str | None = None
 
 
 def format_table(headers: list[str], rows: list[list[str]]) -> str:

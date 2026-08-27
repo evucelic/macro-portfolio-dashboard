@@ -11,6 +11,8 @@ FEDWATCH_CSV = DATA_DIR / "fedwatch.csv"
 MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
 MARKET_CSV = DATA_DIR / "market.csv"
+YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
+VALUATIONS_CSV = DATA_DIR / "valuations.csv"
 
 VIX_TICKER = "^VIX"
 VIX_INTERVAL = "1h"
@@ -56,6 +58,42 @@ MARKET_GROWTH_THRESHOLD = 0.0055
 SECTOR_TOP_N = 5
 SECTOR_GROWTH_QUORUM = 3      # how many of those need expected growth
 SECTOR_TOP_CONSTITUENTS = 8   # companies per industry
+
+FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+YIELD_CURVE_SERIES = "T10Y3M"
+YIELD_CURVE_STEEP = 1.0            # the curve counts as supportive from this average (pp)
+YIELD_CURVE_DEEP_INVERSION = -1.0  # two averages in a row at or below this count as inverted
+TWO_YEAR_SERIES = "DGS2"
+FED_FUNDS_SERIES = "DFF"
+# averaged over 3-week blocks: matches monthly averages 92% of the time since 1982, without waiting for the month to end
+YIELD_CURVE_BUCKET_DAYS = 21
+# blocks in a row below fed funds before it counts, one is too noisy (406 crossings since 1982, 7 real episodes)
+POLICY_SPREAD_NEG_BUCKETS = 2
+
+OPPORTUNITY_SEGMENTS = {
+    "sp500": {
+        "label": "MSCI USA",
+        "msci_code": "984000",
+    },
+    "world_small": {
+        "label": "World Small Cap",
+        "msci_code": "106230",
+    },
+    "world_small_value": {
+        "label": "World SC Value",
+        "msci_code": "139549",
+    },
+    "europe": {
+        "label": "Europe",
+        "msci_code": "990500",
+    },
+}
+MSCI_INDEX_URL = "https://www.msci.com/indexes/index/{code}"
+MSCI_PAGE_LOAD_TIMEOUT_SEC = 60
+MSCI_RENDER_WAIT_SEC = 15
+SMALL_CAP_DISCOUNT_BANDS = (0.10, 0.20, 0.30)
+SMALL_CAP_EASING_OBS = 1
+VALUATION_Z_MIN_OBS = 12
 
 TICK_INTERVAL_SEC = 3600
 DAILY_REPORT_HOUR_CT = 20

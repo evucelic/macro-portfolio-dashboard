@@ -118,11 +118,11 @@ def data_freshness(
     label = latest.strftime("%Y-%m")
 
     if age_months <= 1:
-        if past_checkpoint:
-            return "refresh_due_soon", f"latest month {label} may be superseded any day; worth re-checking"
         return "fresh", f"latest month {label} is current"
 
-    if age_months == 2 and not past_checkpoint:
+    if age_months == 2:
+        if past_checkpoint:
+            return "refresh_due_soon", f"latest month {label} is 2 months old and the release checkpoint has passed; worth re-checking"
         return "fresh", f"latest month {label} is current"
 
     return "stale", f"latest month {label} is {age_months} months old; FINRA release looks overdue, check the scraper"
