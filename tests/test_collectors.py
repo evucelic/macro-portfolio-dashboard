@@ -4,8 +4,8 @@ Selenium/live-network scraping (collectors/fed_rate.py's browser-driving code) i
 meaningfully unit-testable and is scoped out: only its pure-logic helpers are covered here.
 """
 
-import os
-from datetime import datetime, timedelta
+from contextlib import contextmanager
+from datetime import datetime
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
@@ -14,31 +14,13 @@ import pandas as pd
 import pytest
 import requests
 
-from collectors import fed_rate, fred, margin_debt, sectors, valuations, yield_curve
-from collectors import market as market_mod
-from collectors import vix as vix_mod
-from collectors.freshness import last_modified, refreshed_today
-from config import MARKET_MONTHLY_LOOKBACK_DAYS, MARKET_WEEKLY_LOOKBACK_DAYS
+from buysignal.collectors import chrome, fed_rate, fred, margin_debt, sectors, valuations, yield_curve
+from buysignal.collectors import market as market_mod
+from buysignal.collectors import vix as vix_mod
+from buysignal.collectors.freshness import last_modified
+from buysignal.config import MARKET_MONTHLY_LOOKBACK_DAYS, MARKET_WEEKLY_LOOKBACK_DAYS
 
 # freshness
-
-
-def test_refreshed_today_missing_file(tmp_path):
-    assert refreshed_today(tmp_path / "nope.csv") is False
-
-
-def test_refreshed_today_true(tmp_path):
-    f = tmp_path / "x.csv"
-    f.write_text("x")
-    assert refreshed_today(f) is True
-
-
-def test_refreshed_today_false_old_mtime(tmp_path):
-    f = tmp_path / "x.csv"
-    f.write_text("x")
-    old = (datetime.now() - timedelta(days=2)).timestamp()
-    os.utime(f, (old, old))
-    assert refreshed_today(f) is False
 
 
 def test_last_modified_missing_file(tmp_path):
@@ -61,7 +43,7 @@ def test_refresh_vix_cache_first_run(tmp_path):
     path = tmp_path / "vix.csv"
     idx = pd.date_range("2026-01-01", periods=3, freq="h", tz="UTC")
     series = pd.Series([20.0, 21.0, 22.0], index=idx, name="Close")
-    with patch("collectors.vix._download_close", return_value=series):
+    with patch("buysignal.collectors.vix._download_close", return_value=series):
         assert vix_mod.refresh_vix_cache(path) is True
     df = pd.read_csv(path, index_col=0)
     assert len(df) == 3
@@ -73,7 +55,7 @@ def test_refresh_vix_cache_keeps_the_newer_value_for_an_overlapping_timestamp(tm
     pd.Series([20.0, 21.0], index=idx1, name="Close").to_csv(path)
     idx2 = pd.date_range("2026-01-01 01:00", periods=2, freq="h", tz="UTC")
     new_series = pd.Series([99.0, 23.0], index=idx2, name="Close")
-    with patch("collectors.vix._download_close", return_value=new_series):
+    with patch("buysignal.collectors.vix._download_close", return_value=new_series):
         vix_mod.refresh_vix_cache(path)
     df = pd.read_csv(path, index_col=0)
     assert len(df) == 3
@@ -82,7 +64,7 @@ def test_refresh_vix_cache_keeps_the_newer_value_for_an_overlapping_timestamp(tm
 
 def test_refresh_vix_cache_no_data(tmp_path):
     path = tmp_path / "vix.csv"
-    with patch("collectors.vix._download_close", return_value=None):
+    with patch("buysignal.collectors.vix._download_close", return_value=None):
         assert vix_mod.refresh_vix_cache(path) is False
     assert not path.exists()
 
@@ -112,7 +94,7 @@ def test_load_latest_cached_vix_empty_file(tmp_path):
 
 def test_get_latest_vix_raises_when_no_cache_and_download_fails(tmp_path):
     path = tmp_path / "vix.csv"
-    with patch("collectors.vix._download_close", return_value=None):
+    with patch("buysignal.collectors.vix._download_close", return_value=None):
         with pytest.raises(RuntimeError):
             vix_mod.get_latest_vix(path)
 
@@ -176,7 +158,7 @@ def test_market_refresh_cache_first_run(tmp_path):
     path = tmp_path / "market.csv"
     idx = pd.date_range("2026-01-01", periods=2, freq="h", tz="UTC")
     df = pd.DataFrame({"SPY": [100, 101], "NASDAQ": [200, 201], "DOW": [300, 301]}, index=idx)
-    with patch("collectors.market._download_closes", return_value=df):
+    with patch("buysignal.collectors.market._download_closes", return_value=df):
         assert market_mod.refresh_market_cache(path) is True
     assert path.exists()
 
@@ -228,7 +210,7 @@ def test_market_latest_changes_succeeds_at_exactly_the_monthly_lookback(tmp_path
 
 def test_get_latest_market_changes_raises_when_no_cache_and_download_fails(tmp_path):
     path = tmp_path / "market.csv"
-    with patch("collectors.market._download_closes", return_value=None):
+    with patch("buysignal.collectors.market._download_closes", return_value=None):
         with pytest.raises(RuntimeError):
             market_mod.get_latest_market_changes(path)
 
@@ -260,30 +242,42 @@ def test_data_freshness_tiers(age_months, day, expected_tier):
     assert tier == expected_tier
 
 
-def test_margin_should_refresh_missing_file(tmp_path):
-    assert margin_debt.should_refresh(tmp_path / "nope.csv") is True
+def test_margin_demands_refresh_missing_file(tmp_path):
+    assert margin_debt.demands_refresh(tmp_path / "nope.csv") is True
 
 
-def test_margin_should_refresh_already_done_today(tmp_path):
+def test_margin_demands_refresh_false_when_the_cached_month_is_current(tmp_path):
+    """The normal one-month FINRA lag: nothing new to find, so the daily gate is the schedule."""
     path = tmp_path / "m.csv"
     pd.DataFrame({"month": [pd.Timestamp("2026-06-01")]}).to_csv(path, index=False)
-    assert margin_debt.should_refresh(path, today=pd.Timestamp.now()) is False
+    assert margin_debt.demands_refresh(path, today=pd.Timestamp("2026-07-05")) is False
 
 
-def test_margin_should_refresh_false_when_still_fresh_but_not_checked_today(tmp_path):
+def test_margin_demands_refresh_when_the_release_checkpoint_has_passed(tmp_path):
+    """Past the third week with the release still missing: worth a try every tick, refreshed
+    today or not, which is exactly what the journal's daily gate would otherwise prevent.
+    """
     path = tmp_path / "m.csv"
-    pd.DataFrame({"month": [pd.Timestamp("2026-06-01")]}).to_csv(path, index=False)
-    old = (datetime.now() - timedelta(days=3)).timestamp()
-    os.utime(path, (old, old))
-    assert margin_debt.should_refresh(path, today=pd.Timestamp("2026-07-05")) is False
+    pd.DataFrame({"month": [pd.Timestamp("2026-05-01")]}).to_csv(path, index=False)
+    assert margin_debt.demands_refresh(path, today=pd.Timestamp("2026-07-26")) is True
 
 
-def test_margin_should_refresh_stale_triggers(tmp_path):
+def test_margin_does_not_demand_hourly_refreshes_for_a_stale_cache(tmp_path):
+    """"stale" means the scraper looks broken; hitting FINRA every hour wouldn't fix that, so
+    it falls back to the journal's daily gate.
+    """
     path = tmp_path / "m.csv"
     pd.DataFrame({"month": [pd.Timestamp("2025-01-01")]}).to_csv(path, index=False)
-    old = (datetime.now() - timedelta(days=5)).timestamp()
-    os.utime(path, (old, old))
-    assert margin_debt.should_refresh(path, today=pd.Timestamp("2026-07-26")) is True
+    assert margin_debt.demands_refresh(path, today=pd.Timestamp("2026-07-26")) is False
+
+
+def test_margin_demands_refresh_when_the_cache_is_unreadable(tmp_path):
+    """A cache truncated by a kill mid-write must ask for a refetch, not raise out of the gate
+    and take the whole tick - signal, alert and report - down with it.
+    """
+    path = tmp_path / "m.csv"
+    path.write_text("")
+    assert margin_debt.demands_refresh(path, today=pd.Timestamp("2026-07-26")) is True
 
 
 def test_parse_xlsx():
@@ -308,7 +302,7 @@ def test_parse_xlsx():
 
 
 def test_get_clearance_connection_error_hint():
-    with patch("collectors.margin_debt.requests.get", side_effect=requests.exceptions.ConnectionError()):
+    with patch("buysignal.collectors.margin_debt.requests.get", side_effect=requests.exceptions.ConnectionError()):
         with pytest.raises(RuntimeError, match="docker compose up -d cfbypass"):
             margin_debt._get_clearance()
 
@@ -377,7 +371,7 @@ def test_industry_earnings_growth_no_top_companies(monkeypatch):
 
 def test_update_sector_data_fetch_exception_leaves_cache_untouched(tmp_path):
     path = tmp_path / "sectors.csv"
-    with patch("collectors.sectors._industry_market_caps", side_effect=RuntimeError("boom")):
+    with patch("buysignal.collectors.sectors._industry_market_caps", side_effect=RuntimeError("boom")):
         error = sectors.update_sector_data(path)
     assert not path.exists()
     assert error is not None
@@ -387,9 +381,9 @@ def test_update_sector_data_fetch_exception_leaves_cache_untouched(tmp_path):
 def test_update_sector_data_success_returns_none(tmp_path):
     path = tmp_path / "sectors.csv"
     with patch(
-        "collectors.sectors._industry_market_caps",
+        "buysignal.collectors.sectors._industry_market_caps",
         return_value=pd.DataFrame({"industry": ["X"], "key": ["x"], "market_cap": [1.0]}),
-    ), patch("collectors.sectors._industry_earnings_growth", new=lambda key: 0.1):
+    ), patch("buysignal.collectors.sectors._industry_earnings_growth", new=lambda key: 0.1):
         error = sectors.update_sector_data(path)
     assert error is None
     assert path.exists()
@@ -402,13 +396,9 @@ def test_percentage_parsing():
     assert fed_rate._percentage("34.2%") == pytest.approx(0.342)
 
 
-def test_fed_rate_should_refresh_missing_file(tmp_path):
-    assert fed_rate.should_refresh(tmp_path / "nope.csv") is True
-
-
 def test_update_fed_rate_data_failure_leaves_cache_untouched(tmp_path):
     path = tmp_path / "fedwatch.csv"
-    with patch("collectors.fed_rate._fetch_with_retries", return_value=(None, "ConnectionError: boom")):
+    with patch("buysignal.collectors.fed_rate._fetch_with_retries", return_value=(None, "ConnectionError: boom")):
         error = fed_rate.update_fed_rate_data(path)
     assert not path.exists()
     assert error == "ConnectionError: boom"
@@ -447,7 +437,7 @@ def _mock_fred_get(url, params=None, timeout=None):
 
 
 def test_fred_fetch_series_parses_and_drops_holiday_blanks():
-    with patch("collectors.fred.requests.get", return_value=_mock_fred_response()):
+    with patch("buysignal.collectors.fred.requests.get", return_value=_mock_fred_response()):
         df = fred.fetch_series("T10Y3M")
     assert list(df.columns) == ["date", "value"]
     assert len(df) == 3
@@ -457,8 +447,8 @@ def test_fred_fetch_series_parses_and_drops_holiday_blanks():
 
 def test_update_yield_curve_data_writes_cache(tmp_path):
     path = tmp_path / "yieldcurve.csv"
-    with patch("collectors.fred.requests.get", side_effect=_mock_fred_get), patch(
-        "collectors.yield_curve.time.sleep"
+    with patch("buysignal.collectors.fred.requests.get", side_effect=_mock_fred_get), patch(
+        "buysignal.collectors.yield_curve.time.sleep"
     ):
         error = yield_curve.update_yield_curve_data(path)
     assert error is None
@@ -479,8 +469,8 @@ def _failing_policy_leg(series_id, label):
 def test_update_yield_curve_data_caches_curve_when_policy_legs_fail(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     with patch(
-        "collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
-    ), patch("collectors.yield_curve.time.sleep"):
+        "buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
+    ), patch("buysignal.collectors.yield_curve.time.sleep"):
         error = yield_curve.update_yield_curve_data(path)
 
     assert error == "policy spread: HTTPError: 503"
@@ -499,8 +489,8 @@ def test_update_yield_curve_data_keeps_cached_policy_spread_when_legs_return_not
             return pd.DataFrame({"date": [pd.Timestamp("2026-08-21")], "value": [0.86]}), None
         return empty, None
 
-    with patch("collectors.yield_curve.fetch_series_with_retries", side_effect=legs), patch(
-        "collectors.yield_curve.time.sleep"
+    with patch("buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=legs), patch(
+        "buysignal.collectors.yield_curve.time.sleep"
     ):
         yield_curve.update_yield_curve_data(path)
 
@@ -513,8 +503,8 @@ def test_update_yield_curve_data_survives_a_truncated_cache(tmp_path):
     path.write_text("")
 
     with patch(
-        "collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
-    ), patch("collectors.yield_curve.time.sleep"):
+        "buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
+    ), patch("buysignal.collectors.yield_curve.time.sleep"):
         error = yield_curve.update_yield_curve_data(path)
 
     assert error == "policy spread: HTTPError: 503"
@@ -526,8 +516,8 @@ def test_update_yield_curve_data_keeps_cached_policy_spread_when_legs_fail(tmp_p
     path.write_text("date,spread,policy_spread\n2026-08-21,0.80,-0.41\n")
 
     with patch(
-        "collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
-    ), patch("collectors.yield_curve.time.sleep"):
+        "buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
+    ), patch("buysignal.collectors.yield_curve.time.sleep"):
         yield_curve.update_yield_curve_data(path)
 
     history = yield_curve.yield_curve_history(path)
@@ -538,36 +528,46 @@ def test_update_yield_curve_data_keeps_cached_policy_spread_when_legs_fail(tmp_p
 def test_update_yield_curve_data_failure_leaves_cache_untouched(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     with patch(
-        "collectors.yield_curve.fetch_series_with_retries", return_value=(None, "ConnectionError: boom")
-    ), patch("collectors.yield_curve.time.sleep"):
+        "buysignal.collectors.yield_curve.fetch_series_with_retries", return_value=(None, "ConnectionError: boom")
+    ), patch("buysignal.collectors.yield_curve.time.sleep"):
         error = yield_curve.update_yield_curve_data(path)
     assert not path.exists()
     assert error == "ConnectionError: boom"
 
 
-def test_yield_curve_should_refresh_missing_file(tmp_path):
-    assert yield_curve.should_refresh(tmp_path / "nope.csv") is True
+def test_yield_curve_demands_refresh_missing_file(tmp_path):
+    assert yield_curve.demands_refresh(tmp_path / "nope.csv") is True
 
 
-def test_yield_curve_should_refresh_false_when_todays_cache_has_every_column(tmp_path):
+def test_yield_curve_does_not_demand_refresh_when_the_cache_has_every_column(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     path.write_text("date,spread,policy_spread\n2026-08-21,0.86,-0.41\n")
-    assert yield_curve.should_refresh(path) is False
+    assert yield_curve.demands_refresh(path) is False
 
 
-def test_yield_curve_should_refresh_when_todays_cache_predates_the_policy_column(tmp_path):
+def test_yield_curve_demands_refresh_when_the_cache_predates_the_policy_column(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     path.write_text("date,spread\n2026-08-21,0.86\n")
-    assert yield_curve.should_refresh(path) is True
+    assert yield_curve.demands_refresh(path) is True
 
 
-def test_yield_curve_should_refresh_when_todays_cache_is_truncated(tmp_path):
+def test_yield_curve_demands_refresh_when_the_cache_is_truncated(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     path.write_text("")
-    assert yield_curve.should_refresh(path) is True
+    assert yield_curve.demands_refresh(path) is True
 
 
 # collectors/valuations.py (non-Selenium logic only, like fed_rate)
+
+@contextmanager
+def _driver(page_load_timeout):
+    yield MagicMock()
+
+
+def _fake_chrome():
+    """Stand in for the real browser session; _fetch_index_metrics is patched alongside it."""
+    return patch("buysignal.collectors.valuations.chrome_session", _driver)
+
 
 # Body text as Selenium reads it off a rendered MSCI index page (abridged).
 _MSCI_BODY = (
@@ -602,9 +602,9 @@ def test_parse_metrics_raises_on_challenge_page():
 
 def test_update_valuations_appends_one_row_per_segment_per_day(tmp_path):
     path = tmp_path / "valuations.csv"
-    with patch("collectors.valuations._build_driver", return_value=MagicMock()), patch(
-        "collectors.valuations._fetch_index_metrics", return_value=(26.68, 16.29, "July 31, 2026")
-    ), patch("collectors.valuations.time.sleep"):
+    with _fake_chrome(), patch(
+        "buysignal.collectors.valuations._fetch_index_metrics", return_value=(26.68, 16.29, "July 31, 2026")
+    ), patch("buysignal.collectors.valuations.time.sleep"):
         assert valuations.update_valuations_data(path) is None
         assert valuations.update_valuations_data(path) is None
     history = valuations.valuations_history(path)
@@ -622,9 +622,9 @@ def test_update_valuations_partial_failure_writes_the_rest(tmp_path):
             raise ValueError("P/E metrics not found on page")
         return 20.0, 15.0, "July 31, 2026"
 
-    with patch("collectors.valuations._build_driver", return_value=MagicMock()), patch(
-        "collectors.valuations._fetch_index_metrics", side_effect=flaky_metrics
-    ), patch("collectors.valuations.time.sleep"):
+    with _fake_chrome(), patch(
+        "buysignal.collectors.valuations._fetch_index_metrics", side_effect=flaky_metrics
+    ), patch("buysignal.collectors.valuations.time.sleep"):
         error = valuations.update_valuations_data(path)
     assert "world_small" in error
     assert "not found" in error
@@ -635,8 +635,8 @@ def test_update_valuations_partial_failure_writes_the_rest(tmp_path):
 
 def test_update_valuations_webdriver_failure_returns_error(tmp_path):
     path = tmp_path / "valuations.csv"
-    with patch("collectors.valuations._build_driver", side_effect=RuntimeError("no chrome")), patch(
-        "collectors.valuations.time.sleep"
+    with patch("buysignal.collectors.valuations.chrome_session", side_effect=RuntimeError("no chrome")), patch(
+        "buysignal.collectors.valuations.time.sleep"
     ):
         error = valuations.update_valuations_data(path)
     assert "webdriver" in error
@@ -644,5 +644,41 @@ def test_update_valuations_webdriver_failure_returns_error(tmp_path):
     assert not path.exists()
 
 
-def test_valuations_should_refresh_missing_file(tmp_path):
-    assert valuations.should_refresh(tmp_path / "nope.csv") is True
+
+# collectors/chrome.py
+
+
+def test_chrome_session_quits_the_driver_on_the_happy_path():
+    driver = MagicMock()
+    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+        with chrome.chrome_session(30) as yielded:
+            assert yielded is driver
+        driver.quit.assert_called_once()
+
+
+def test_chrome_session_quits_the_driver_when_the_body_raises():
+    driver = MagicMock()
+    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+        with pytest.raises(ValueError):
+            with chrome.chrome_session(30):
+                raise ValueError("scrape blew up")
+    driver.quit.assert_called_once()
+
+
+def test_chrome_session_quits_the_driver_when_the_timeout_setting_raises():
+    """A failure after the browser starts must still quit it, or a chrome process is left behind."""
+    driver = MagicMock()
+    driver.set_page_load_timeout.side_effect = RuntimeError("session not created")
+    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+        with pytest.raises(RuntimeError):
+            with chrome.chrome_session(30):
+                pass
+    driver.quit.assert_called_once()
+
+
+def test_chrome_session_sets_the_page_load_timeout_it_was_given():
+    driver = MagicMock()
+    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+        with chrome.chrome_session(42):
+            pass
+    driver.set_page_load_timeout.assert_called_once_with(42)
