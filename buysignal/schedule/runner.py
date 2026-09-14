@@ -1,0 +1,196 @@
+import logging
+import sys
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field
+from datetime import datetime
+from threading import Lock
+from time import monotonic, sleep, time as wall_time
+
+import requests
+
+from buysignal.config import CF_BYPASS_URL, REFRESH_JOURNAL_JSON, TICK_INTERVAL_SEC
+from buysignal.schedule.journal import RefreshJournal
+from buysignal.schedule.market_hours import (
+    AFTER_HOURS,
+    CLOSED,
+    PRE_MARKET,
+    market_session,
+    now_et,
+    stamp,
+    vix_active_window,
+)
+from buysignal.signals.buy_signal import compute_signal
+
+log = logging.getLogger(__name__)
+
+
+def _cf_bypass_ready(timeout: float = 30.0) -> bool:
+    deadline = monotonic() + timeout
+    while monotonic() < deadline:
+        try:
+            requests.get(CF_BYPASS_URL, timeout=2)
+            return True
+        except requests.exceptions.ConnectionError:
+            sleep(1)
+    log.warning("cfbypass never became reachable at %s", CF_BYPASS_URL)
+    return False
+
+
+def _no_precondition() -> str | None:
+    return None
+
+
+def _cf_bypass_precondition() -> str | None:
+    if _cf_bypass_ready():
+        return None
+    return f"cfbypass service unreachable at {CF_BYPASS_URL}"
+
+
+def _never() -> bool:
+    return False
+
+
+@dataclass(frozen=True)
+class MacroCollector:
+    name: str
+    update: Callable[[], str | None]
+    demands_refresh: Callable[[], bool] = field(default=_never)
+    precondition: Callable[[], str | None] = field(default=_no_precondition)
+
+
+def _macro_collectors() -> list[MacroCollector]:
+    from buysignal.collectors import fed_rate, margin_debt, sectors, valuations, yield_curve
+
+    return [
+        MacroCollector("yield_curve", yield_curve.update_yield_curve_data, yield_curve.demands_refresh),
+        MacroCollector("sector", sectors.update_sector_data),
+        MacroCollector(
+            "margin_debt",
+            margin_debt.update_margin_debt_data,
+            margin_debt.demands_refresh,
+            _cf_bypass_precondition,
+        ),
+        MacroCollector("fed_rate", fed_rate.update_fed_rate_data),
+        MacroCollector("valuations", valuations.update_valuations_data),
+    ]
+
+
+_journal: RefreshJournal | None = None
+_journal_lock = Lock()
+
+
+def macro_journal() -> RefreshJournal:
+    """Locked, two threads may ask first."""
+    global _journal
+    with _journal_lock:
+        if _journal is None:
+            _journal = RefreshJournal(REFRESH_JOURNAL_JSON)
+        return _journal
+
+
+def refresh_macro(
+    force: bool = False,
+    journal: RefreshJournal | None = None,
+    now: datetime | None = None,
+    only: Collection[str] | None = None,
+) -> list[tuple[str, str]]:
+    journal = macro_journal() if journal is None else journal
+    now = now_et(now)
+
+    failed = []
+    for collector in _macro_collectors():
+        if only is not None and collector.name not in only:
+            continue
+        if not (force or journal.due(collector, now)):
+            continue
+        try:
+            error = collector.precondition() or collector.update()
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        journal.record(collector.name, ok=error is None, error=error, now=now)
+        if error:
+            failed.append((collector.name, error))
+    return failed
+
+
+def _any_due(now: datetime | None = None) -> bool:
+    """A rule that raises counts as due, so the refresh reports it."""
+    now = now_et(now)
+    for collector in _macro_collectors():
+        try:
+            if macro_journal().due(collector, now):
+                return True
+        except Exception as exc:
+            log.warning("%s refresh gate failed (%s: %s); attempting it", collector.name, type(exc).__name__, exc)
+            return True
+    return False
+
+
+def tick(now: datetime | None = None):
+    now = now_et(now)
+    session = market_session(now)
+    if session == CLOSED and not vix_active_window(now):
+        log.info("Market closed, VIX quiet; idle.")
+        return None
+
+    result = compute_signal()
+    current_vix = next((signal for signal in result.subsignals if signal.name == "vix"), None)
+    session_driven = session in (PRE_MARKET, AFTER_HOURS)
+    vix_driven = current_vix is not None and current_vix.passes
+    if session_driven or vix_driven or _any_due(now):
+        for name, error in refresh_macro(now=now):
+            log.warning("refresh failed: %s: %s", name, error)
+
+    report(result, session, now)
+    return result
+
+
+def report(result, session: str, now: datetime | None = None) -> None:
+    now = now_et(now)
+    log.info("[%s] session=%s", stamp(now), session)
+    log.info(
+        "  Alert: %s  (passing %d/%d; score %+.2f)",
+        result.state.upper(), result.passing_count, result.required_count, result.score,
+    )
+    log.info("  Rule: %s", result.detail)
+    if result.missing_signals:
+        log.info("  Missing: %s", ", ".join(result.missing_signals))
+    for s in result.subsignals:
+        status = "PASS" if s.passes else "FAIL"
+        log.info("    - %-12s %-4s %-11s %s", s.name, status, s.state, s.detail)
+
+
+def _seconds_until_next_boundary(interval_sec: float) -> float:
+    if interval_sec <= 0:
+        return interval_sec
+    return interval_sec - (wall_time() % interval_sec)
+
+
+def run_forever(interval_sec: float = TICK_INTERVAL_SEC, on_tick=None) -> None:
+    log.info("Runner starting: tick every %.0fm (Ctrl+C to stop).", interval_sec / 60)
+    try:
+        while True:
+            result, error = None, None
+            try:
+                result = tick()
+            except Exception as exc:
+                error = exc
+                log.error("tick failed (%s: %s); retrying next cycle.", type(exc).__name__, exc)
+            if on_tick is not None:
+                try:
+                    on_tick(result, error)
+                except Exception as exc:
+                    log.error("on_tick callback failed (%s: %s)", type(exc).__name__, exc)
+            sleep(_seconds_until_next_boundary(interval_sec))
+    except KeyboardInterrupt:
+        log.info("Runner stopped.")
+
+
+if __name__ == "__main__":
+    from buysignal import logs
+
+    logs.configure()  # __main__.py does this too, this is for the CLI
+    if "--loop" in sys.argv:
+        run_forever()
+    else:
+        tick()
