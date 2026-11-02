@@ -2,16 +2,18 @@ services:
   cfbypass:
     image: ghcr.io/sarperavci/cloudflarebypassforscraping:latest
     container_name: cfbypass
+    profiles: [finra-browser]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - WORKERS=1
-    shm_size: 2g
+    shm_size: 256m
     deploy:
       resources:
         limits:
-          memory: 2G
-          cpus: '1.5'
+          memory: ${FINRA_BROWSER_MEMORY_LIMIT:-1g}
+          cpus: ${FINRA_BROWSER_CPUS:-0.5}
+    init: true
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('localhost', 8000), 5).close()\""]
       interval: 60s
@@ -31,13 +33,18 @@ services:
     container_name: buysignal-bot
     env_file: .env
     environment:
+      - TELEGRAM_CHARTS=${TELEGRAM_CHARTS:-1}
+      - TELEGRAM_CHART_DPI=${TELEGRAM_CHART_DPI:-120}
+      - CHART_CACHE_MAX_MB=${CHART_CACHE_MAX_MB:-8}
+      - LIVE_CACHE_TTL_SEC=${LIVE_CACHE_TTL_SEC:-300}
       - CF_BYPASS_HOST=cfbypass
     volumes:
       - ./data:/app/data   # kept across deploys
-    mem_limit: 2g
+    mem_limit: ${BOT_MEMORY_LIMIT:-1g}
+    cpus: ${BOT_CPUS:-0.75}
     pids_limit: 512
-    depends_on:
-      - cfbypass
+    # cleans up after crashed Chrome processes, they used to fill pids_limit until Chrome couldn't start
+    init: true
     logging:
       driver: json-file
       options:

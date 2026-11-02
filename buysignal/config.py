@@ -13,8 +13,11 @@ FEDWATCH_CSV = DATA_DIR / "fedwatch.csv"
 MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
 MARKET_CSV = DATA_DIR / "market.csv"
+MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
+CREDIT_CSV = DATA_DIR / "credit.csv"
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
 VALUATIONS_CSV = DATA_DIR / "valuations.csv"
+CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # last Selenium session only
 REFRESH_JOURNAL_JSON = DATA_DIR / "buysignal.schedule.journal.json"
 
 VIX_TICKER = "^VIX"
@@ -28,6 +31,9 @@ VIX_OPTIMISTIC = 10.0
 VIX_WINDOW_START_HOUR_CT = 2   # VIX starts moving ~2am Central
 VIX_WINDOW_END_HOUR_CT = 20    # ...and is done moving by ~8pm Central
 
+FEDWATCH_TOOL_URL = "https://cmegroup-tools.quikstrike.net/User/QuikStrikeTools.aspx?viewitemid=IntegratedFedWatchTool"
+FEDWATCH_MAX_AGE_HOURS = 48
+FEDWATCH_HISTORY_CSV = DATA_DIR / "fedwatch_history.csv"
 FEDWATCH_URL = "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html"
 
 FETCH_JITTER_SEC = (2.0, 12.0)
@@ -51,16 +57,26 @@ CF_BYPASS_URL = f"http://{CF_BYPASS_HOST}:{CF_BYPASS_PORT}"
 CF_BYPASS_TIMEOUT_SEC = 180
 
 INDEX_TICKERS = {"SPY": "SPY", "NASDAQ": "^IXIC", "DOW": "^DJI"}
+OPTIONAL_INDEX_TICKERS = {"EURO50": "^STOXX50E"}
 MARKET_PRIMARY_INDEX = "SPY"
 MARKET_INTERVAL = "1h"
 MARKET_LOOKBACK_DAYS = 90
 MARKET_WEEKLY_LOOKBACK_DAYS = 5
 MARKET_MONTHLY_LOOKBACK_DAYS = 21
-MARKET_DIP_THRESHOLD = -0.005
+MARKET_DIP_THRESHOLD = -0.05        # 5% below the recent high
+MARKET_DRAWDOWN_SESSIONS = 63       # sessions the high is taken from
+MARKET_VOLATILITY_SESSIONS = 20
+MARKET_SELLOFF_SESSIONS = 5
+MARKET_TREND_SESSIONS = 200
+MARKET_TREND_SLOPE_SESSIONS = 20
+MARKET_BOOTSTRAP_PERIOD = "max"
+MARKET_DAILY_PERIOD = "5y"
 MARKET_GROWTH_THRESHOLD = 0.0055
 
 SECTOR_TOP_N = 5
 SECTOR_GROWTH_QUORUM = 3      # how many of those need expected growth
+SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # share of the industry's weight that needs an estimate
+SECTOR_MAX_CACHE_AGE_HOURS = 96
 SECTOR_TOP_CONSTITUENTS = 8   # companies per industry
 
 FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
@@ -73,6 +89,12 @@ FED_FUNDS_SERIES = "DFF"
 YIELD_CURVE_BUCKET_DAYS = 21
 # blocks in a row below fed funds before it counts, one is too noisy (406 crossings since 1982, 7 real episodes)
 POLICY_SPREAD_NEG_BUCKETS = 2
+
+CREDIT_SERIES = "BAMLH0A0HYM2"
+CREDIT_CHANGE_SESSIONS = (5, 21)
+CREDIT_ELEVATED_SPREAD = 5.0
+CREDIT_CHANGE_NOISE_BP = 10.0
+CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # days, for weekends and holidays
 
 OPPORTUNITY_SEGMENTS = {
     "sp500": {
@@ -103,3 +125,11 @@ VALUATION_Z_MIN_OBS = 12
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
 TICK_INTERVAL_SEC = 3600
 DAILY_REPORT_HOUR_CT = 20
+
+# limits for a small server
+LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))
+YAHOO_TIMEOUT_SEC = 20
+TELEGRAM_CHARTS = os.environ.get("TELEGRAM_CHARTS", "1") != "0"
+TELEGRAM_CHART_DPI = int(os.environ.get("TELEGRAM_CHART_DPI", "120"))
+CHART_CACHE_MAX_BYTES = int(os.environ.get("CHART_CACHE_MAX_MB", "8")) * 1024 * 1024
+CHROME_VERBOSE_LOG = os.environ.get("CHROME_VERBOSE_LOG", "0") == "1"

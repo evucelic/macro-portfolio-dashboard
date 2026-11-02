@@ -6,6 +6,7 @@ import pandas as pd
 
 from buysignal.analysis.opportunity import Opportunity
 from buysignal.collectors.valuations import valuations_history
+from buysignal.resources import HEAVY_WORK_LOCK
 
 _SURFACE = "#fcfcfb"
 _INK = "#0b0b0b"
@@ -19,6 +20,11 @@ _HISTORY_PANEL_MIN_OBS = 5
 
 
 def render_chart(opportunity: Opportunity, history: pd.DataFrame | None = None) -> bytes:
+    with HEAVY_WORK_LOCK:
+        return _render_chart(opportunity, history)
+
+
+def _render_chart(opportunity: Opportunity, history: pd.DataFrame | None = None) -> bytes:
     import matplotlib
 
     matplotlib.use("Agg")

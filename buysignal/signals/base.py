@@ -1,4 +1,10 @@
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 NONE = "none"
 SOFT = "soft"
@@ -15,6 +21,9 @@ class SubSignal:
     table: str | None = None
     advisory: bool = False
     footer: str | None = None
+    observed_at: str | None = None  # when the source measured it, not when it was saved
+    metrics: dict = field(default_factory=dict)
+    history: pd.DataFrame | None = field(default=None, repr=False, compare=False)
 
 
 def format_table(headers: list[str], rows: list[list[str]]) -> str:

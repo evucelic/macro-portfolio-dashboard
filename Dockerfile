@@ -1,7 +1,15 @@
 FROM python:3.11-slim
 
 # logs show up right away
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    MPLCONFIGDIR=/tmp/buysignal-mpl \
+    XDG_CACHE_HOME=/tmp/buysignal-cache \
+    MPLBACKEND=Agg
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium chromium-driver \

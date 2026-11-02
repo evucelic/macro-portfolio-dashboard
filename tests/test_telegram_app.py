@@ -4,21 +4,27 @@ import pytest
 
 from buysignal.schedule.journal import RefreshJournal
 from buysignal.telegram_bot import app
+from buysignal.telegram_bot.messages import Report
+
+def _text(reply):
+    return "\n".join(m.text for m in reply.messages) if isinstance(reply, Report) else reply
 
 
 @pytest.fixture(autouse=True)
 def reset_state(monkeypatch, tmp_path):
     app._state = app._State(start_time=datetime.now(timezone.utc))
+    monkeypatch.setattr(app, "_snapshot_store", app.SnapshotStore(tmp_path / "reports"))
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", -1)
     journal = RefreshJournal(tmp_path / "buysignal.schedule.journal.json")
     monkeypatch.setattr(app.runner, "macro_journal", lambda: journal)
+    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: [])
     yield journal
 
 
 @pytest.fixture
 def sent(monkeypatch):
     messages = []
-    monkeypatch.setattr(app.transport, "send", lambda text: messages.append(text) or True)
+    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: messages.append(text) or True)
     return messages
 
 
@@ -26,7 +32,7 @@ def sent(monkeypatch):
 def undeliverable(monkeypatch):
     """Telegram can't be reached."""
     attempts = []
-    monkeypatch.setattr(app.transport, "send", lambda text: attempts.append(text) and False)
+    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: attempts.append(text) and False)
     return attempts
 
 
@@ -85,14 +91,14 @@ def test_handle_tick_alert_edge_triggering(monkeypatch, sent, make_subsignal, ma
 
     app.handle_tick(alerting, None)
     assert len(sent) == 1
-    assert "Signal active" in sent[0]
+    assert "Watch trigger active" in sent[0]
 
     app.handle_tick(alerting, None)
     assert len(sent) == 1
 
     app.handle_tick(not_alerting, None)
     assert len(sent) == 2
-    assert "cleared" in sent[1].lower()
+    assert "cleared" in sent[-1].lower()
 
 
 def test_handle_tick_records_last_tick_and_error():
@@ -110,8 +116,8 @@ def test_report_is_not_due_an_hour_before_the_report_hour():
     assert app.report_due(_ct(19), last_report_date=None, report_hour=20) is False
 
 
-def test_report_is_not_due_an_hour_after_the_report_hour():
-    assert app.report_due(_ct(21), last_report_date=None, report_hour=20) is False
+def test_report_can_retry_or_start_late_after_the_report_hour():
+    assert app.report_due(_ct(21), last_report_date=None, report_hour=20) is True
 
 
 def test_report_is_not_due_again_on_a_date_already_reported():
@@ -155,11 +161,49 @@ def test_report_has_nothing_to_show_when_the_tick_failed_with_no_cache():
 def test_handle_tick_sends_the_daily_report_once_per_day(monkeypatch, sent, make_subsignal, make_buy_signal):
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     result = make_buy_signal([make_subsignal("vix", "none", "x", passes=False)])
+    monkeypatch.setattr(app, "compute_signal", lambda: result)
 
     app.handle_tick(result, None, now=_ct(20))
     app.handle_tick(result, None, now=_ct(20))
 
     assert len([s for s in sent if "End of day" in s]) == 1
+
+
+def test_handle_tick_force_refreshes_and_recomputes_before_the_daily_report(
+    monkeypatch, sent, make_subsignal, make_buy_signal
+):
+    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
+    calls = []
+    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: calls.append(("refresh", kwargs["force"])) or [])
+    fresh = make_buy_signal([make_subsignal("vix", "none", "fresh-detail", passes=False)])
+    monkeypatch.setattr(app, "compute_signal", lambda: calls.append(("compute",)) or fresh)
+    stale = make_buy_signal([make_subsignal("vix", "none", "stale-detail", passes=False)])
+
+    app.handle_tick(stale, None, now=_ct(20))
+
+    assert calls == [("refresh", True), ("compute",)]
+    report = next(s for s in sent if "End of day" in s)
+    assert app._state.last_result is fresh
+    assert len(sent) == 1
+    assert "stale-detail" not in "\n".join(sent)
+
+
+def test_handle_tick_sends_the_daily_reports_refresh_failures_in_the_same_tick(
+    monkeypatch, sent, reset_state, make_subsignal, make_buy_signal
+):
+    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
+    now = _ct(20)
+    monkeypatch.setattr(
+        app.runner,
+        "refresh_macro",
+        lambda **kwargs: reset_state.record("fed_rate", ok=False, error="tab crashed", now=kwargs["now"]) or [],
+    )
+    result = make_buy_signal([make_subsignal("vix", "none", "x", passes=False)])
+    monkeypatch.setattr(app, "compute_signal", lambda: result)
+
+    app.handle_tick(result, None, now=now)
+
+    assert any("tab crashed" in s for s in sent)
 
 
 def test_handle_tick_sends_no_daily_report_outside_the_report_hour(monkeypatch, sent, make_subsignal, make_buy_signal):
@@ -284,7 +328,7 @@ def test_handle_message_signal(monkeypatch, make_buy_signal):
     fake = make_buy_signal([])
     monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
     monkeypatch.setattr(app, "market_open", lambda: True)
-    assert "No buy signal" in app.handle_message("/signal")
+    assert "No buy signal" in _text(app.handle_message("/signal"))
 
 
 def test_handle_message_vix_respects_market_open_flag(monkeypatch, make_subsignal):
@@ -315,26 +359,26 @@ def test_handle_message_dip_respects_market_open_flag(monkeypatch, make_subsigna
 
 def test_handle_message_fedrate(monkeypatch, make_subsignal):
     monkeypatch.setitem(app._SIGNAL_COMMANDS, "/fedrate", lambda: make_subsignal("fed_rate", "flat", "x", passes=True))
-    assert "Fed Rate" in app.handle_message("/fedrate")
+    assert "FedWatch" in _text(app.handle_message("/fedrate"))
 
 
 def test_handle_message_margin(monkeypatch, make_subsignal):
     monkeypatch.setitem(
         app._SIGNAL_COMMANDS, "/margin", lambda: make_subsignal("margin_debt", "deleveraging", "x", passes=True)
     )
-    assert "Margin Debt" in app.handle_message("/margin")
+    assert "Margin" in _text(app.handle_message("/margin"))
 
 
 def test_handle_message_sector(monkeypatch, make_subsignal):
     monkeypatch.setitem(app._SIGNAL_COMMANDS, "/sector", lambda: make_subsignal("sector", "growing", "x", passes=True))
-    assert "Leading Industries" in app.handle_message("/sector")
+    assert "Industry EPS" in _text(app.handle_message("/sector"))
 
 
 def test_handle_message_curve(monkeypatch, make_subsignal):
     monkeypatch.setitem(
         app._SIGNAL_COMMANDS, "/curve", lambda: make_subsignal("yield_curve", "flat", "x", advisory=True)
     )
-    assert "Yield Curve" in app.handle_message("/curve")
+    assert "Yield curve" in _text(app.handle_message("/curve"))
 
 
 def test_single_signal_handles_exception():
@@ -429,7 +473,7 @@ def test_handle_message_refresh_forces_macro_and_returns_fresh_signal(monkeypatc
     monkeypatch.setattr(app.runner, "refresh_macro", lambda force=False, **kw: calls.append(force) or [])
     fake = make_buy_signal([])
     monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
-    reply = app.handle_message("/refresh")
+    reply = _text(app.handle_message("/refresh"))
     assert calls == [True]
     assert "No buy signal" in reply
 
@@ -440,7 +484,7 @@ def test_handle_message_refresh_surfaces_collector_errors(monkeypatch, make_buy_
     )
     fake = make_buy_signal([])
     monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
-    reply = app.handle_message("/refresh")
+    reply = _text(app.handle_message("/refresh"))
     assert "Refresh failed" in reply
     assert "fed_rate" in reply
     assert "ConnectionError: boom" in reply
@@ -457,7 +501,7 @@ def test_handle_message_refresh_leaves_the_failure_for_the_daily_push(
 
     monkeypatch.setattr(app.runner, "refresh_macro", failing_refresh)
 
-    reply = app.handle_message("/refresh")
+    reply = _text(app.handle_message("/refresh"))
     app.handle_tick(None, None, datetime.now(timezone.utc))
 
     assert "Refresh failed" in reply
@@ -476,8 +520,43 @@ def test_market_open_false_when_closed(monkeypatch):
 
 def test_start_hands_the_command_handler_to_the_transport(monkeypatch):
     started = []
-    monkeypatch.setattr(app.transport, "start", lambda handler: started.append(handler))
+    monkeypatch.setattr(app.transport, "start", lambda handler, callback: started.append((handler, callback)))
 
     app.start()
 
-    assert started == [app.handle_message]
+    assert started == [(app.handle_message, app.handle_callback)]
+
+
+def test_daily_report_is_not_marked_complete_after_delivery_failure(monkeypatch, make_buy_signal):
+    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
+    monkeypatch.setattr(app, "compute_signal", lambda: make_buy_signal([]))
+    attempted = []
+    monkeypatch.setattr(app.transport, "send_report", lambda report: attempted.append(report) and False)
+    app.handle_tick(None, None, now=_ct(20))
+    assert app._state.last_report_date is None
+    monkeypatch.setattr(app.transport, "send_report", lambda report: attempted.append(report) or True)
+    app.handle_tick(None, None, now=_ct(21))
+    assert app._state.last_report_date == _ct(21).date()
+    assert len(attempted) == 2
+
+
+def test_watch_activation_retries_when_report_delivery_failed(monkeypatch, make_buy_signal, make_subsignal):
+    result = make_buy_signal([make_subsignal("market_dip", "dip", passes=True)])
+    monkeypatch.setattr(app.transport, "send_report", lambda report: False)
+    app.handle_tick(result, None)
+    assert app._state.alerting is False
+    monkeypatch.setattr(app.transport, "send_report", lambda report: True)
+    app.handle_tick(result, None)
+    assert app._state.alerting is True
+
+
+def test_overview_never_renders_charts(monkeypatch, make_buy_signal, make_subsignal):
+    signal = make_subsignal("market_dip", "dip", detail="Verbose facts", passes=True)
+    def fail(_):
+        raise AssertionError("Overview must not eagerly render a chart")
+    monkeypatch.setattr(app.signal_charts, "render_signal_chart", fail)
+    report = app._signal_report(make_buy_signal([signal]))
+    assert len(report.messages) == 1
+    assert report.messages[0].photo is None
+    assert report.messages[0].keyboard
+    assert "Verbose facts" not in report.messages[0].text
