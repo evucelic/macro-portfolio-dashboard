@@ -9,12 +9,13 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 
 VIX_CSV = DATA_DIR / "vixdata.csv"
+VIX_HISTORY_CSV = DATA_DIR / "vixhistory.csv"  # daily, from 1990
 FEDWATCH_CSV = DATA_DIR / "fedwatch.csv"
 MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
 MARKET_CSV = DATA_DIR / "market.csv"
 MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
-CREDIT_CSV = DATA_DIR / "credit.csv"
+CREDIT_CSV = DATA_DIR / "creditbaa.csv"
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
 VALUATIONS_CSV = DATA_DIR / "valuations.csv"
 CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # last Selenium session only
@@ -23,6 +24,7 @@ REFRESH_JOURNAL_JSON = DATA_DIR / "buysignal.schedule.journal.json"
 VIX_TICKER = "^VIX"
 VIX_INTERVAL = "1h"
 VIX_LOOKBACK_DAYS = 729   # Yahoo caps 1h intraday history at ~730 days
+VIX_HISTORY_SERIES = "VIXCLS"
 
 # VIX: higher means more fear
 VIX_STRONG = 30.0
@@ -90,16 +92,18 @@ YIELD_CURVE_BUCKET_DAYS = 21
 # blocks in a row below fed funds before it counts, one is too noisy (406 crossings since 1982, 7 real episodes)
 POLICY_SPREAD_NEG_BUCKETS = 2
 
-CREDIT_SERIES = "BAMLH0A0HYM2"
+CREDIT_SERIES = "BAA10Y"
 CREDIT_CHANGE_SESSIONS = (5, 21)
-CREDIT_ELEVATED_SPREAD = 5.0
-CREDIT_CHANGE_NOISE_BP = 10.0
+CREDIT_STRESS_PERCENTILE = 0.80    # stressed from this share of its own past
+CREDIT_STRESS_WINDOW = 2520        # about 10 years of sessions
+CREDIT_STRESS_MIN_OBS = 1260       # about 5 years
 CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # days, for weekends and holidays
 
 OPPORTUNITY_SEGMENTS = {
     "sp500": {
         "label": "MSCI USA",
         "msci_code": "984000",
+        "etf": "VUAA",
     },
     "world_small": {
         "label": "World Small Cap",
@@ -108,10 +112,12 @@ OPPORTUNITY_SEGMENTS = {
     "world_small_value": {
         "label": "World SC Value",
         "msci_code": "139549",
+        "etf": "AVWS",
     },
     "europe": {
         "label": "Europe",
         "msci_code": "990500",
+        "etf": "VWCG",
     },
 }
 MSCI_INDEX_URL = "https://www.msci.com/indexes/index/{code}"
@@ -130,6 +136,6 @@ DAILY_REPORT_HOUR_CT = 20
 LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))
 YAHOO_TIMEOUT_SEC = 20
 TELEGRAM_CHARTS = os.environ.get("TELEGRAM_CHARTS", "1") != "0"
-TELEGRAM_CHART_DPI = int(os.environ.get("TELEGRAM_CHART_DPI", "120"))
+TELEGRAM_CHART_DPI = int(os.environ.get("TELEGRAM_CHART_DPI", "150"))
 CHART_CACHE_MAX_BYTES = int(os.environ.get("CHART_CACHE_MAX_MB", "8")) * 1024 * 1024
 CHROME_VERBOSE_LOG = os.environ.get("CHROME_VERBOSE_LOG", "0") == "1"

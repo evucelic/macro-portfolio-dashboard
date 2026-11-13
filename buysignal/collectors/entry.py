@@ -141,6 +141,7 @@ def _refresh_entry_history(path: Path) -> bool:
     for name in (*INDEX_TICKERS, *OPTIONAL_INDEX_TICKERS):
         previous = old[name].dropna() if old is not None and name in old else empty
         fresh = new[name].dropna() if name in new else empty
+        # only SPY defines the dip, the other indexes are repaired on their own
         needs_repair = name in INDEX_TICKERS and (fresh.empty or fresh.index[-1] < expected)
         if needs_repair:
             try:

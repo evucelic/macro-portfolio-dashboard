@@ -1,3 +1,7 @@
+"""Yield curve, shown next to the checklist. 2y minus fed funds below zero means cuts are priced in, which came
+before soft landings (1995, 1998, 2019) as often as recessions (1989, 2001, 2007).
+"""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -9,7 +13,7 @@ from buysignal.config import (
     YIELD_CURVE_DEEP_INVERSION,
     YIELD_CURVE_STEEP,
 )
-from buysignal.signals.base import SubSignal, format_table
+from buysignal.signals.base import SubSignal
 
 _BUCKET = f"{YIELD_CURVE_BUCKET_DAYS}D"
 
@@ -68,35 +72,30 @@ def score() -> SubSignal:
     state = _classify(complete["spread"]) if not complete.empty else "flat"
     has_policy = "policy_spread" in buckets.columns and buckets["policy_spread"].notna().any()
 
-    recent = buckets.tail(4)
-    headers = ["Thru", "10y-3m"]
-    rows = [
-        [f"{row['thru'].date()}{'*' if start == buckets.index[-1] else ''}", f"{row['spread']:+.2f}pp"]
-        for start, row in recent.iterrows()
+    # last four averages, newest last
+    recent = [
+        {"thru": str(row["thru"].date()), "spread": float(row["spread"]),
+         "policy_spread": float(row["policy_spread"]) if has_policy and pd.notna(row.get("policy_spread")) else None,
+         "partial": start == buckets.index[-1]}
+        for start, row in buckets.tail(4).iterrows()
     ]
-    if has_policy:
-        headers.append("2y-FFR")
-        for row, (_, bucket) in zip(rows, recent.iterrows()):
-            value = bucket.get("policy_spread")
-            row.append(f"{value:+.2f}pp" if pd.notna(value) else "n/a")
-    table = format_table(headers, rows)
 
     detail = f"10y-3m spread {latest['spread']:+.2f}pp ({latest['date'].date()})"
     if not complete.empty:
         detail += f" | last full 3wk avg {complete['spread'].iloc[-1]:+.2f}pp"
 
-    footer = None
+    cuts_priced, cuts_since = None, None
     if has_policy and not complete.empty:
         if pd.isna(complete["policy_spread"].iloc[-1]):
             # the value stopped updating, say nothing
             detail += " | 2y-FFR missing for the latest 3wk period"
         else:
             below = _buckets_below(complete)
-            cuts = "cuts priced in" if below >= POLICY_SPREAD_NEG_BUCKETS else "no cuts priced in"
+            cuts_priced = below >= POLICY_SPREAD_NEG_BUCKETS
+            cuts = "cuts priced in" if cuts_priced else "no cuts priced in"
             detail += f" | 2y-FFR below fed funds {below} straight 3wk periods, {cuts}"
-            if below >= POLICY_SPREAD_NEG_BUCKETS:
-                since = complete.index[-below]
-                footer = f"🔻 Cuts priced in since {since.date()}."
+            if cuts_priced:
+                cuts_since = str(complete.index[-below].date())
 
     return SubSignal(
         "yield_curve",
@@ -104,9 +103,15 @@ def score() -> SubSignal:
         state,
         detail,
         passes=state in ("steep", "flat"),
-        table=table,
         advisory=True,
-        footer=footer,
         observed_at=str(latest["date"].date()),
-        history=history.tail(365).copy(),
+        history=history.copy(),
+        metrics={
+            "policy_spread": None if "policy_spread" not in history or pd.isna(latest.get("policy_spread")) else float(latest["policy_spread"]),
+            "cuts_priced": cuts_priced,
+            "cuts_since": cuts_since,
+            "buckets": recent,
+            "inverted_share": float((history["spread"] < 0).mean()),
+            "since": str(history["date"].iloc[0].date()),
+        },
     )

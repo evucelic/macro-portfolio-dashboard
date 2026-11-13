@@ -1,3 +1,5 @@
+"""Baa corporate bond spread over the 10-year Treasury, from FRED."""
+
 from pathlib import Path
 import logging
 
@@ -47,3 +49,7 @@ def update_credit_data(filepath: Path | str = CREDIT_CSV) -> str | None:
     except (ValueError, KeyError, TypeError) as exc:
         return f"Invalid credit snapshot: {exc}"
     return None
+
+
+def demands_refresh(filepath: Path | str = CREDIT_CSV) -> bool:
+    return not Path(filepath).exists()
