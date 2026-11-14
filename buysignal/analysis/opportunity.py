@@ -53,7 +53,6 @@ class Opportunity:
     verdict: str
     notes: list[str]
     history_obs: int
-    buy_signal_state: str | None = None
 
 
 def _cheapness_z(series: pd.Series, current: float) -> float | None:
