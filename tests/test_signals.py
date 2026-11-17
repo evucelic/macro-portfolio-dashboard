@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from buysignal.signals import margin_signal, market_signal, rate_signal, sector_signal, vix_signal, yield_curve_signal
-from buysignal.config import MARKET_DIP_THRESHOLD, MARKET_GROWTH_THRESHOLD, YIELD_CURVE_BUCKET_DAYS
+from buysignal.config import MARKET_DIP_THRESHOLD, YIELD_CURVE_BUCKET_DAYS
 from buysignal.signals.base import NONE, SOFT, STRONG, SubSignal
 from buysignal.signals.buy_signal import SIGNAL_LOCK, assess, compute_signal
 
@@ -583,6 +583,11 @@ def test_required_signals_are_not_advisory_and_context_ones_are():
     assert _margin([100, 90]).advisory is False
     assert _market(MARKET_DIP_THRESHOLD - .01).advisory is False
     assert _curve([1.5, 1.5]).advisory is True
+
+
+def test_a_margin_month_past_its_release_window_is_stale():
+    assert _margin([100, 90], freshness=("stale", "late")).metrics["stale"] is True
+    assert _margin([100, 90]).metrics["stale"] is False
 
 
 _SIGNAL_MODULES = {

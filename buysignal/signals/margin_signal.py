@@ -6,7 +6,7 @@ from buysignal.collectors.margin_debt import data_freshness, margin_history
 from buysignal.config import MARGIN_DELEVERAGE_MONTHS
 from buysignal.signals.base import SubSignal
 
-# No dates here -- the "data as of" freshness table elsewhere already shows cache age.
+# No dates here: observed_at carries the month.
 _TIER_FLAG = {
     "refresh_due_soon": "refresh due soon",
     "stale": "data stale, check scraper",
@@ -45,6 +45,8 @@ def score() -> SubSignal:
         "margin_debt", latest_change_pct, state, detail, passes=deleveraging,
         observed_at=str(history["month"].iloc[-1].date()), history=history.copy(),
         metrics={"latest": float(debt.iloc[-1]), "change": float(latest_change_pct), "freshness": tier,
+                 # A month past its release window cannot pass: the checklist reads it as incomplete.
+                 "stale": tier == "stale",
                  "yearly": yearly, "falling_months": falling_months, "falling_share": falling_share,
                  "since": str(history["month"].iloc[0].date())},
     )

@@ -1,14 +1,6 @@
-"""How each macro cache is doing: when it was last attempted, whether it worked, whether that
-failure has already been pushed.
+"""Refresh state of each macro collector: last attempt, result, and whether a failure was pushed.
 
-Attempt state, retry timing and notification dedup are one fact — "how is this collector
-doing" — so one module owns all three instead of smearing them across a file's mtime, a dict
-in runner and a second dict in telegram_bot. It persists to DATA_DIR, the volume the caches
-themselves live on, so a redeploy neither resets the retry backoff nor re-pushes a failure you
-were already told about.
-
-`now` is always a parameter: nothing here reads the wall clock, so the tests are literal
-timestamps against a tmp file rather than a monkeypatched clock.
+Kept in DATA_DIR so a redeploy keeps the backoff and does not repeat a pushed failure.
 """
 
 from __future__ import annotations
@@ -23,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from buysignal.config import REFRESH_RETRY_BACKOFF
+from buysignal.redaction import redact
 
 
 log = logging.getLogger(__name__)
@@ -63,6 +56,16 @@ class RefreshJournal:
         self._lock = threading.Lock()  # /refresh runs on the Telegram thread, ticks on the main one
         self._entries = self._load()
 
+    def retain(self, names) -> None:
+        """Forget collectors that no longer run, so /status and the failure pushes never
+        name them again; a journal written by an older version may still hold them."""
+        with self._lock:
+            gone = set(self._entries) - set(names)
+            if gone:
+                for name in gone:
+                    del self._entries[name]
+                self._save()
+
     def due(self, collector: Refreshable, now: datetime) -> bool:
         """Whether `collector` should be attempted now."""
         with self._lock:
@@ -84,7 +87,7 @@ class RefreshJournal:
             self._entries[name] = _Entry(
                 attempted_at=now,
                 ok=ok,
-                error=None if ok else (error or "unknown error"),
+                error=None if ok else redact(error or "unknown error"),  # the journal is a file on disk
                 # Carried over so a failure re-recorded hourly is still only pushed once a day.
                 reported_on=previous.reported_on if previous is not None else None,
             )
@@ -120,10 +123,7 @@ class RefreshJournal:
             ]
 
     def _load(self) -> dict[str, _Entry]:
-        """The journal on disk. Missing, corrupt or half-written all degrade to empty, i.e.
-        "attempt everything once" — the safe default, and the same defensive read
-        _cached_policy_spread() uses in collectors/yield_curve.py.
-        """
+        """The journal on disk; missing or corrupt reads as empty, so everything is attempted once."""
         try:
             raw = json.loads(self._path.read_text())
         except Exception:

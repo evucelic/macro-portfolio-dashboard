@@ -1,17 +1,14 @@
-"""Logging setup for the whole process: one configure() call, from __main__.py, before anything else.
-
-Collector output used to be bare print()s with no timestamp at all, so `docker compose logs`
-couldn't be lined up against the tick schedule. Everything goes through logging now: to stderr,
-so `docker compose logs` keeps working, and to a rotating file on the data volume, which
-survives the container recreation every deploy does.
-"""
+"""Process logging: stderr plus a rotating file on the data volume."""
 
 import logging
 import os
+import sys
+import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from buysignal.config import DATA_DIR
+from buysignal.redaction import RedactingFormatter
 
 LOG_FILE = DATA_DIR / "buysignal.log"
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -41,6 +38,13 @@ def configure(path: Path | str = LOG_FILE, level: str | None = None) -> None:
     for name in _NOISY:
         logging.getLogger(name).setLevel(logging.WARNING)
 
+    # Uncaught exceptions and warnings would otherwise reach stderr without the redacting formatter.
+    sys.excepthook = lambda kind, exc, tb: root.critical("Uncaught exception", exc_info=(kind, exc, tb))
+    threading.excepthook = lambda args: root.critical(
+        "Uncaught exception in thread %s", args.thread.name if args.thread else "?",
+        exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+    logging.captureWarnings(True)
+
     _install(root, logging.StreamHandler())
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +55,6 @@ def configure(path: Path | str = LOG_FILE, level: str | None = None) -> None:
 
 
 def _install(root: logging.Logger, handler: logging.Handler) -> None:
-    handler.setFormatter(logging.Formatter(FORMAT))
+    handler.setFormatter(RedactingFormatter(FORMAT))
     setattr(handler, _OURS, True)
     root.addHandler(handler)

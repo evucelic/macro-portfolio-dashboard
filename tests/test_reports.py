@@ -14,7 +14,7 @@ from PIL import Image
 
 from buysignal.analysis.signal_charts import render_signal_chart
 from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import BuySignal, assess
+from buysignal.signals.buy_signal import assess
 from buysignal.signals import market_signal
 from buysignal.telegram_bot import render
 from buysignal.telegram_bot.html_chunks import split_html
@@ -77,6 +77,15 @@ def test_report_is_one_numeric_overview_with_absolute_times():
     assert "Nasdaq" in text and "Dow" in text
     assert len(text.encode("utf-16-le")) // 2 < 4096
     plain(text)
+
+
+def test_every_data_as_of_row_carries_a_date():
+    from scripts.preview_entry_report import sample_assessment
+    result = sample_assessment()
+    text = render.signal_report(result, [(s.name, NOW) for s in result.subsignals], NOW).messages[0].text
+    block = text.split("<b>Data as of</b>")[1].split("</blockquote>")[0].strip().splitlines()[1:]
+    assert [line.split()[0] for line in block] == ["Prices", "VIX", "Fed", "Margin", "Earnings", "Credit", "Curve", "Report"]
+    assert all("—" not in line for line in block)
 
 
 def test_missing_required_data_stays_in_the_count_and_is_named():
@@ -180,7 +189,6 @@ def test_telegram_overview_tables_fit_a_small_phone_at_normal_monospace_size():
 
 def test_telegram_detail_pages_use_supported_html_and_fit_photo_caption_limit():
     from scripts.preview_entry_report import sample_assessment
-    from buysignal.telegram_bot import views
     from buysignal.telegram_bot import prepared
     planned, _ = prepared.plan(sample_assessment(), 'abcdef123456', NOW.isoformat())
     assert {'market_dip', 'index_NASDAQ', 'vix', 'fed_rate', 'margin_debt', 'sector', 'credit', 'yield_curve'} <= set(planned)

@@ -1,5 +1,4 @@
 """Frozen report navigation, bounded storage, Telegram editing and source semantics."""
-from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 import re
 import json
@@ -10,7 +9,6 @@ import pytest
 from buysignal.telegram_bot import app, interactive, transport, views, prepared
 from buysignal.telegram_bot.snapshots import SnapshotStore
 from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import BuySignal, assess
 from buysignal.signals import vix_signal
 from scripts.preview_entry_report import sample_assessment, NOW
 
@@ -144,13 +142,13 @@ def test_fed_changes_are_drawn_on_the_probability_chart(saved, wire, monkeypatch
     assert {'Lower', 'Same', 'Higher'} <= set(drawn) and 'By 28 Apr 2027' in drawn
 
 
-def test_trend_and_move_size_are_part_of_each_index_panel(saved, wire):
+def test_trend_is_part_of_each_index_panel_and_move_size_is_gone(saved, wire):
     store, token, _ = saved
     for view, title in (('market_dip', 'S&amp;P 500 (SPY)'), ('index_DOW', 'Dow Jones')):
         interactive.handle_callback(query(token, view), store)
         caption, markup, _, _ = wire[0][-1]
         assert title in caption
-        assert '200-day avg' in caption and 'Price vs avg' in caption and "Week's move" in caption
+        assert '200-day avg' in caption and 'Price vs avg' in caption and "Week's move" not in caption
         assert not any('trend' in text.lower() or 'intensity' in text.lower() for text in labels(markup))
     assert '· in a dip' in wire[0][0][0] and '· in a dip' not in wire[0][1][0]  # the dip is judged on SPY only
     assert 'Dip line' not in wire[0][0][0]  # thresholds are drawn on the chart, not listed
@@ -367,7 +365,7 @@ def test_absolute_times_use_zagreb_daylight_saving_rules(monkeypatch):
 def test_command_panel_delivery_binds_buttons_to_its_message(telegram, tmp_path, monkeypatch):
     store = SnapshotStore(tmp_path)
     monkeypatch.setattr(app, '_snapshot_store', store)
-    monkeypatch.setattr(app.signal_charts, 'render_signal_chart', lambda s, r=None: b'png')
+    monkeypatch.setattr(prepared.signal_charts, 'render_signal_chart', lambda s, r=None: b'png')
     monkeypatch.setattr(transport.requests, 'post', lambda *a, **kw: response({'ok':True,'result':{'message_id':123}}))
     signal = next(s for s in sample_assessment().subsignals if s.name == 'fed_rate')
     report = app._single_signal(lambda: signal)
