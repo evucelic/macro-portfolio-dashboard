@@ -189,6 +189,16 @@ def daily_closes(store, *, now=None, refresh=True):
     return result, stale
 
 
+def session_closes(store, *, now=None):
+    """Always downloads, a cached bar can be from the middle of a session."""
+    now, result = _utc(now), {}
+    for instrument in INSTRUMENTS:
+        series, old = _cached_series(store, instrument.symbol + ':daily', instrument.yahoo, _DAILY_PERIOD, 0, now, True)
+        if series is not None and not old:
+            result[instrument.symbol] = (float(series.iloc[-1]), series.index[-1].date().isoformat(), instrument.currency)
+    return result
+
+
 def eurusd(store, *, now=None, refresh=True):
     series, old = _cached_series(store, 'EURUSD:fx', 'EURUSD=X', '5d', _DIP_TTL_SEC, _utc(now), refresh)
     if series is None:

@@ -1,3 +1,5 @@
+"""When each source was last fetched and whether it failed. On disk, so a redeploy doesn't start over."""
+
 from __future__ import annotations
 
 import json
@@ -10,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from buysignal.config import REFRESH_RETRY_BACKOFF
+from buysignal.redaction import redact
 
 
 log = logging.getLogger(__name__)
@@ -44,6 +47,14 @@ class RefreshJournal:
         self._lock = threading.Lock()
         self._entries = self._load()
 
+    def retain(self, names) -> None:
+        with self._lock:
+            gone = set(self._entries) - set(names)
+            if gone:
+                for name in gone:
+                    del self._entries[name]
+                self._save()
+
     def due(self, collector: Refreshable, now: datetime) -> bool:
         with self._lock:
             entry = self._entries.get(collector.name)
@@ -64,7 +75,7 @@ class RefreshJournal:
             self._entries[name] = _Entry(
                 attempted_at=now,
                 ok=ok,
-                error=None if ok else (error or "unknown error"),
+                error=None if ok else redact(error or "unknown error"),
                 # carried over, so an hourly failure is reported once a day
                 reported_on=previous.reported_on if previous is not None else None,
             )
@@ -95,6 +106,7 @@ class RefreshJournal:
             ]
 
     def _load(self) -> dict[str, _Entry]:
+        """A missing or broken file counts as empty."""
         try:
             raw = json.loads(self._path.read_text())
         except Exception:

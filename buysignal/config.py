@@ -15,8 +15,9 @@ MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
 MARKET_CSV = DATA_DIR / "market.csv"
 MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
-CREDIT_CSV = DATA_DIR / "creditbaa.csv"
+CREDIT_CSV = DATA_DIR / "creditbaa.csv"  # Baa spread (credit.csv is a different series)
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
+CHECKLIST_LOG = DATA_DIR / "checklistlog.jsonl"  # one line per NYSE session
 VALUATIONS_CSV = DATA_DIR / "valuations.csv"
 CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # last Selenium session only
 REFRESH_JOURNAL_JSON = DATA_DIR / "buysignal.schedule.journal.json"
@@ -25,6 +26,9 @@ VIX_TICKER = "^VIX"
 VIX_INTERVAL = "1h"
 VIX_LOOKBACK_DAYS = 729   # Yahoo caps 1h intraday history at ~730 days
 VIX_HISTORY_SERIES = "VIXCLS"
+
+# checklist rules from 2026-11-05, saved with every session so results under different rules aren't mixed
+CHECKLIST_RULES = "2026-11-05"
 
 # VIX: higher means more fear
 VIX_STRONG = 30.0
@@ -41,12 +45,8 @@ FEDWATCH_URL = "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-too
 FETCH_JITTER_SEC = (2.0, 12.0)
 SCRAPE_RETRIES = 3
 SCRAPE_BACKOFF_SEC = 5.0
+# CME's page has taken over a minute to load
 FEDWATCH_PAGE_LOAD_TIMEOUT_SEC = 120
-USER_AGENTS = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-)
 
 MARGIN_STATS_URL = "https://www.finra.org/rules-guidance/key-topics/margin-accounts/margin-statistics"
 MARGIN_XLSX_URL = "https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx"
@@ -67,13 +67,10 @@ MARKET_WEEKLY_LOOKBACK_DAYS = 5
 MARKET_MONTHLY_LOOKBACK_DAYS = 21
 MARKET_DIP_THRESHOLD = -0.05        # 5% below the recent high
 MARKET_DRAWDOWN_SESSIONS = 63       # sessions the high is taken from
-MARKET_VOLATILITY_SESSIONS = 20
-MARKET_SELLOFF_SESSIONS = 5
 MARKET_TREND_SESSIONS = 200
 MARKET_TREND_SLOPE_SESSIONS = 20
 MARKET_BOOTSTRAP_PERIOD = "max"
 MARKET_DAILY_PERIOD = "5y"
-MARKET_GROWTH_THRESHOLD = 0.0055
 
 SECTOR_TOP_N = 5
 SECTOR_GROWTH_QUORUM = 3      # how many of those need expected growth
@@ -85,6 +82,7 @@ FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 YIELD_CURVE_SERIES = "T10Y3M"
 YIELD_CURVE_STEEP = 1.0            # the curve counts as supportive from this average (pp)
 YIELD_CURVE_DEEP_INVERSION = -1.0  # two averages in a row at or below this count as inverted
+# 2y Treasury minus fed funds, negative means cuts are priced in
 TWO_YEAR_SERIES = "DGS2"
 FED_FUNDS_SERIES = "DFF"
 # averaged over 3-week blocks: matches monthly averages 92% of the time since 1982, without waiting for the month to end
@@ -92,6 +90,7 @@ YIELD_CURVE_BUCKET_DAYS = 21
 # blocks in a row below fed funds before it counts, one is too noisy (406 crossings since 1982, 7 real episodes)
 POLICY_SPREAD_NEG_BUCKETS = 2
 
+# Moody's Baa yield minus the 10-year Treasury, daily since 1986
 CREDIT_SERIES = "BAA10Y"
 CREDIT_CHANGE_SESSIONS = (5, 21)
 CREDIT_STRESS_PERCENTILE = 0.80    # stressed from this share of its own past
@@ -129,7 +128,7 @@ VALUATION_Z_MIN_OBS = 12
 
 # two ticks, so a short outage doesn't cost the day
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
-TICK_INTERVAL_SEC = 3600
+TICK_INTERVAL_SEC = 3600  # 1h
 DAILY_REPORT_HOUR_CT = 20
 
 # limits for a small server

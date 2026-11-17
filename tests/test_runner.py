@@ -15,7 +15,7 @@ ET = ZoneInfo("America/New_York")
 
 def _fake_result(vix_passes):
     from buysignal.signals.base import SubSignal
-    from buysignal.signals.buy_signal import BuySignal, assess
+    from buysignal.signals.buy_signal import assess
 
     subs = [SubSignal("vix", 20.0, "none", "x", passes=vix_passes)]
     return assess(subs)
@@ -40,7 +40,7 @@ def test_tick_always_refreshes_in_pre_market():
 
 def test_tick_refreshes_in_pre_market_even_when_the_vix_subsignal_is_missing():
     dt = datetime(2026, 7, 24, 5, 0, tzinfo=ET)
-    from buysignal.signals.buy_signal import BuySignal, assess
+    from buysignal.signals.buy_signal import assess
 
     vixless = assess([])
     with patch("buysignal.schedule.runner.compute_signal", return_value=vixless), patch(

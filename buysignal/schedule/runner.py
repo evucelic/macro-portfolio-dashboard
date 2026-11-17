@@ -1,3 +1,5 @@
+"""Hourly loop: refreshes the data and computes the checklist."""
+
 import logging
 import sys
 from collections.abc import Callable, Collection
@@ -86,6 +88,7 @@ def macro_journal() -> RefreshJournal:
     with _journal_lock:
         if _journal is None:
             _journal = RefreshJournal(REFRESH_JOURNAL_JSON)
+            _journal.retain(collector.name for collector in _macro_collectors())
         return _journal
 
 
@@ -141,6 +144,7 @@ def _any_due(now: datetime | None = None) -> bool:
 
 
 def tick(now: datetime | None = None):
+    """None when neither the NYSE nor VIX is active."""
     now = now_et(now)
     session = market_session(now)
     if session == CLOSED and not vix_active_window(now):

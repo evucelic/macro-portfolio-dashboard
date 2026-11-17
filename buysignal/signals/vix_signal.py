@@ -14,6 +14,7 @@ def _change_suffix(change: float | None) -> str:
 
 
 def score(vix: float | None = None, allow_refresh: bool = True) -> SubSignal:
+    """allow_refresh=False uses the cache if there is one."""
     if vix is None:
         if allow_refresh:
             vix = get_latest_vix()

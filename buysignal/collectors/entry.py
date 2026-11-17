@@ -1,3 +1,5 @@
+"""Daily index history from Yahoo. Its latest bar can still be open, so baselines skip it."""
+
 from __future__ import annotations
 
 import logging
