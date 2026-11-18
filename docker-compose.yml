@@ -1,32 +1,4 @@
 services:
-  cfbypass:
-    image: ghcr.io/sarperavci/cloudflarebypassforscraping:latest
-    container_name: cfbypass
-    profiles: [finra-browser]
-    ports:
-      - "127.0.0.1:8000:8000"
-    environment:
-      - WORKERS=1
-    shm_size: 256m
-    deploy:
-      resources:
-        limits:
-          memory: ${FINRA_BROWSER_MEMORY_LIMIT:-1g}
-          cpus: ${FINRA_BROWSER_CPUS:-0.5}
-    init: true
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('localhost', 8000), 5).close()\""]
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
-    restart: unless-stopped
-
   bot:
     build: .
     image: ghcr.io/evucelic/buy-signal:latest
@@ -37,7 +9,6 @@ services:
       - TELEGRAM_CHART_DPI=${TELEGRAM_CHART_DPI:-150}
       - CHART_CACHE_MAX_MB=${CHART_CACHE_MAX_MB:-8}
       - LIVE_CACHE_TTL_SEC=${LIVE_CACHE_TTL_SEC:-300}
-      - CF_BYPASS_HOST=cfbypass
     volumes:
       - ./data:/app/data   # kept across deploys
     mem_limit: ${BOT_MEMORY_LIMIT:-1g}

@@ -23,5 +23,6 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY . .
 
+# not root, because of the browser; ./data has to belong to uid 1000
 USER bot
 CMD ["python", "-m", "buysignal"]

@@ -69,10 +69,6 @@ def _industry_earnings_data(industry_key: str) -> dict:
     return result
 
 
-def _industry_earnings_growth(industry_key: str) -> float:
-    return _industry_earnings_data(industry_key)["earnings_growth_estimate_1y"]
-
-
 def update_sector_data(filepath: Path = SECTORS_CSV) -> str | None:
     filepath = Path(filepath)
 
@@ -117,9 +113,10 @@ def sector_performance(filepath: Path = SECTORS_CSV) -> pd.DataFrame:
 
 def demands_refresh(filepath: Path | str = SECTORS_CSV) -> bool:
     try:
-        return "estimate_coverage" not in sector_performance(filepath).columns
+        sector_performance(filepath)
     except (OSError, ValueError):
         return True
+    return False
 
 
 if __name__ == "__main__":

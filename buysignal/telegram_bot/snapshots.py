@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import fields
 from datetime import datetime
 from collections import OrderedDict
 from copy import deepcopy
 import shutil
-from io import StringIO
 import json
 import logging
 import math
@@ -19,8 +17,7 @@ import time
 import pandas as pd
 
 from buysignal import config
-from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import BuySignal, assess
+from buysignal.signals.buy_signal import BuySignal
 
 log = logging.getLogger(__name__)
 _LOCK = threading.RLock()
@@ -84,6 +81,24 @@ class SnapshotStore:
         self.prepare(token, result, now.isoformat())
         return token
 
+    def save_panels(self, panels: dict, keyboard, now: datetime) -> str:
+        with _LOCK:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            token = secrets.token_hex(6)
+            created = time.time()
+            self._write(token, {'created': created, 'sent_at': now.isoformat(), 'panel': None})
+            views, used = {}, 0
+            for view, (caption, png) in panels.items():
+                base, _, chosen = view.partition('@')
+                key = f'{base}:' + (f'@{chosen}' if chosen else '')
+                total = self._store_chart(token, key, png, used) if png else None
+                used = total if total is not None else used
+                views[view] = {'caption': caption, 'keyboard': keyboard(token, view), 'chart_key': key if total is not None else None}
+            self._write_views(token, {'created': created, 'views': views, 'panel': None, 'file_ids': {}, 'pending': {},
+                                      'self_panel': True})
+            self._trim_assets(token)
+        return token
+
     def load(self, token):
         with _LOCK:
             path = self._path(token)
@@ -96,24 +111,6 @@ class SnapshotStore:
             if manifest.exists():
                 data['panel'] = self.load_views(token).get('panel')
             return data
-
-    def signals(self, data):
-        result = {}
-        for original in data['signals']:
-            values = original.copy()
-            encoded = values.pop('history')
-            dates = values.pop('datetime_index')
-            if encoded is not None:
-                frame = pd.read_json(StringIO(encoded), orient='split', convert_dates=False)
-                if dates:
-                    frame.index = pd.to_datetime(frame.index)
-                for column in ('date', 'month', 'meeting_date'):
-                    if column in frame:
-                        frame[column] = pd.to_datetime(frame[column])
-                values['history'] = frame
-            known = {f.name for f in fields(SubSignal)}
-            result[values['name']] = SubSignal(**{k: v for k, v in values.items() if k in known})
-        return result
 
     def _remove(self, token):
         self._path(token).unlink(missing_ok=True)
@@ -226,10 +223,7 @@ class SnapshotStore:
                 if time.time() - data['created'] > MAX_AGE_SEC:
                     raise ValueError('Report expired')
                 return data
-        source = self.load(token)
-        signals = list(self.signals(source).values())
-        self.prepare(token, assess(signals), source['sent_at'])
-        return self.load_views(token)
+        raise ValueError('Report has no prepared views')
 
     def chart_bytes(self, token, key):
         self._path(token)
@@ -248,6 +242,12 @@ class SnapshotStore:
                     return
                 manifest['file_ids'][chart_key] = file_id
                 self._write_views(token, manifest)
+
+    def mark_self_panel(self, token):
+        with _LOCK:
+            manifest = self.load_views(token)
+            manifest['self_panel'] = True
+            self._write_views(token, manifest)
 
     def set_panel(self, token, panel):
         with _LOCK:

@@ -47,14 +47,6 @@ class RefreshJournal:
         self._lock = threading.Lock()
         self._entries = self._load()
 
-    def retain(self, names) -> None:
-        with self._lock:
-            gone = set(self._entries) - set(names)
-            if gone:
-                for name in gone:
-                    del self._entries[name]
-                self._save()
-
     def due(self, collector: Refreshable, now: datetime) -> bool:
         with self._lock:
             entry = self._entries.get(collector.name)

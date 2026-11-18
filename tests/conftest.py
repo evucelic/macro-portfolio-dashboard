@@ -7,6 +7,13 @@ from buysignal.signals.buy_signal import assess
 
 
 @pytest.fixture(autouse=True)
+def no_broker(monkeypatch):
+    """A local .env could have a real IBKR token."""
+    for name in ("IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "IBKR_FLEX_TOKEN_EXPIRES"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def checklist_log_path(monkeypatch, tmp_path):
     """Keeps tests away from the real log in data/."""
     from buysignal.analysis import checklist_log
