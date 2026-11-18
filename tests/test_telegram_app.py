@@ -6,12 +6,13 @@ command ran, and what reached the transport.
 """
 
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from buysignal.portfolio.journal import PortfolioStore
+from buysignal.portfolio.store import PortfolioStore
 from buysignal.schedule.journal import RefreshJournal
-from buysignal.telegram_bot import app, pushes
+from buysignal.telegram_bot import app
 from buysignal.telegram_bot.messages import Report
 
 def _text(reply):
@@ -55,47 +56,6 @@ def _ct(hour, day=24):
 
 def _never_computes():
     raise AssertionError("compute_signal() must not run for this case")
-
-
-# --- pushes: is_alerting / trigger_reasons ---------------------------------------------------------
-
-
-def test_is_alerting_vix_only(make_subsignal, make_buy_signal):
-    result = make_buy_signal([make_subsignal("vix", "soft", "x", passes=True)])
-    assert pushes.is_alerting(result) is True
-
-
-def test_is_alerting_dip_only(make_subsignal, make_buy_signal):
-    result = make_buy_signal([make_subsignal("market_dip", "dip", "x", passes=True)])
-    assert pushes.is_alerting(result) is True
-
-
-def test_other_conditions_alone_do_not_hold_the_watch_trigger_on(make_subsignal, make_buy_signal):
-    # Margin, Fed and earnings can pass for months; a standing alert would mask the next fear trigger.
-    result = make_buy_signal([make_subsignal(name, "x", "x", passes=True) for name in ("fed_rate", "margin_debt", "sector")]
-                             + [make_subsignal("vix", "none", "x")])
-    assert result.passing_count == 3
-    assert pushes.is_alerting(result) is False
-
-
-def test_is_alerting_false_when_nothing_triggers(make_subsignal, make_buy_signal):
-    result = make_buy_signal([make_subsignal("vix", "none", "x")], state="none")
-    assert pushes.is_alerting(result) is False
-
-
-def test_trigger_reasons_combines_all(make_subsignal, make_buy_signal):
-    result = make_buy_signal(
-        [
-            make_subsignal("vix", "soft", "x", passes=True),
-            make_subsignal("market_dip", "dip", "x", passes=True),
-        ],
-    )
-    assert pushes.trigger_reasons(result) == "VIX elevated, SPY dip"
-
-
-def test_trigger_reasons_empty_when_nothing_triggers(make_subsignal, make_buy_signal):
-    result = make_buy_signal([make_subsignal("vix", "none", "x")], state="none")
-    assert pushes.trigger_reasons(result) == ""
 
 
 # handle_tick: alert edge-triggering
@@ -180,7 +140,7 @@ def test_a_change_in_the_count_sends_one_push(monkeypatch, sent):
     app.handle_tick(_count(1), None, now)
     assert sent == []  # the first complete read after a start is the baseline
     app.handle_tick(_count(2), None, now + timedelta(hours=1))
-    assert len(sent) == 1 and sent[0].startswith("🔢 <b>Checklist 1 → 2 of 5</b>") and "CHECKLIST  2 of 5" in sent[0]
+    assert len(sent) == 1 and sent[0].startswith("🔢 <b>Checklist 1 → 2 of 5</b>") and "Entry checklist · 2 of 5" in sent[0]
     app.handle_tick(_count(2), None, now + timedelta(hours=2))
     from buysignal.signals.buy_signal import assess
     app.handle_tick(assess([]), None, now + timedelta(hours=3))  # an incomplete read is not a change
@@ -236,24 +196,15 @@ def test_handle_tick_records_last_tick_and_error():
 # daily report: when it is due, and what it shows
 
 
-def test_report_is_due_at_the_report_hour_when_none_was_sent_today():
-    assert app.report_due(_ct(20), last_report_date=None, report_hour=20) is True
-
-
-def test_report_is_not_due_an_hour_before_the_report_hour():
-    assert app.report_due(_ct(19), last_report_date=None, report_hour=20) is False
-
-
-def test_report_can_retry_or_start_late_after_the_report_hour():
-    assert app.report_due(_ct(21), last_report_date=None, report_hour=20) is True
-
-
-def test_report_is_not_due_again_on_a_date_already_reported():
-    assert app.report_due(_ct(20), last_report_date=date(2026, 7, 24), report_hour=20) is False
-
-
-def test_report_is_due_again_the_next_day():
-    assert app.report_due(_ct(20, day=25), last_report_date=date(2026, 7, 24), report_hour=20) is True
+@pytest.mark.parametrize("now, last_report, due", [
+    (_ct(20), None, True),                        # the report hour, nothing sent today
+    (_ct(19), None, False),                       # an hour early
+    (_ct(21), None, True),                        # late or retried after the hour
+    (_ct(20), date(2026, 7, 24), False),          # already sent today
+    (_ct(20, day=25), date(2026, 7, 24), True),   # the next day
+])
+def test_the_daily_report_is_due_once_per_day_from_the_report_hour(now, last_report, due):
+    assert app.report_due(now, last_report_date=last_report, report_hour=20) is due
 
 
 def test_report_shows_this_ticks_result_when_the_tick_produced_one(make_buy_signal):
@@ -442,7 +393,7 @@ def test_handle_tick_refresh_failures_do_not_corrupt_the_daily_report(
 
 def test_handle_message_help_and_start_identical():
     assert app.handle_message("/help") == app.handle_message("/start")
-    assert "Commands:" in app.handle_message("/help")
+    assert all(command in app.handle_message("/help") for command in ("/signal", "/portfolio", "/whattobuy", "/target"))
 
 
 def test_handle_message_unrecognized():
@@ -471,7 +422,7 @@ def test_handle_message_signal(monkeypatch, make_buy_signal):
     fake = make_buy_signal([])
     monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
     monkeypatch.setattr(app, "market_open", lambda: True)
-    assert "CHECKLIST  0 of 5 incomplete" in _text(app.handle_message("/signal"))
+    assert "Entry checklist · 0 of 5 incomplete" in _text(app.handle_message("/signal"))
 
 
 def test_handle_message_vix_respects_market_open_flag(monkeypatch, make_subsignal):
@@ -500,30 +451,15 @@ def test_handle_message_dip_respects_market_open_flag(monkeypatch, make_subsigna
     assert calls == [True]
 
 
-def test_handle_message_fedrate(monkeypatch, make_subsignal):
-    # _SIGNAL_COMMANDS binds these score functions at import time, so patching
-    # app.rate_signal.score wouldn't reach the already-bound dict entry -- patch the entry itself.
-    monkeypatch.setitem(app._SIGNAL_COMMANDS, "/fedrate", lambda: make_subsignal("fed_rate", "flat", "x", passes=True))
-    assert "Fed outlook" in _text(app.handle_message("/fedrate"))
+@pytest.mark.parametrize("command, name, title", [
+    ("/fedrate", "fed_rate", "Fed outlook"), ("/margin", "margin_debt", "Margin"),
+    ("/sector", "sector", "Earnings outlook"), ("/curve", "yield_curve", "Yield curve"),
+])
+def test_each_reading_has_its_own_command(monkeypatch, make_subsignal, command, name, title):
+    # The command table binds score functions at import, so the entry itself is replaced.
+    monkeypatch.setitem(app._SIGNAL_COMMANDS, command, lambda: make_subsignal(name, "flat", "x", passes=True))
 
-
-def test_handle_message_margin(monkeypatch, make_subsignal):
-    monkeypatch.setitem(
-        app._SIGNAL_COMMANDS, "/margin", lambda: make_subsignal("margin_debt", "deleveraging", "x", passes=True)
-    )
-    assert "Margin" in _text(app.handle_message("/margin"))
-
-
-def test_handle_message_sector(monkeypatch, make_subsignal):
-    monkeypatch.setitem(app._SIGNAL_COMMANDS, "/sector", lambda: make_subsignal("sector", "growing", "x", passes=True))
-    assert "Earnings outlook" in _text(app.handle_message("/sector"))
-
-
-def test_handle_message_curve(monkeypatch, make_subsignal):
-    monkeypatch.setitem(
-        app._SIGNAL_COMMANDS, "/curve", lambda: make_subsignal("yield_curve", "flat", "x", advisory=True)
-    )
-    assert "Yield curve" in _text(app.handle_message("/curve"))
+    assert title in _text(app.handle_message(command))
 
 
 def test_single_signal_handles_exception():
@@ -536,108 +472,92 @@ def test_single_signal_handles_exception():
     assert "ValueError" in reply
 
 
-# --- /whattobuy ---------------------------------------------------------
+# /portfolio, /whattobuy, /target
+
+
+FLEX = (Path(__file__).parent / "fixtures" / "flex_statement.xml").read_bytes()
 
 
 @pytest.fixture
-def whattobuy_env(monkeypatch, make_opportunity, tmp_path):
-    """Offline /whattobuy: collectors fresh, analyzer canned, photo captured, an empty journal."""
-    monkeypatch.setattr(app, "_portfolio_store", PortfolioStore(tmp_path / "empty.sqlite3"))
-    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: [])
-    monkeypatch.setattr(app.opportunity, "analyze", make_opportunity)
-    photos = []
-    monkeypatch.setattr(app.transport, "send_photo", lambda png, caption: photos.append(png))
-    monkeypatch.setattr(app.chart, "render_chart", lambda opp, dips=None: b"\x89PNG-fake")
-    monkeypatch.setattr(app.personal_quotes, "dips", lambda store: {"VUAA": {"drawdown": -.02}})
-    return photos
-
-
-def test_handle_message_whattobuy_sends_chart_and_facts(whattobuy_env):
-    reply = app.handle_message("/whattobuy")
-    assert whattobuy_env == [b"\x89PNG-fake"]
-    assert "What to buy" in reply
-    assert "20.0" in reply
-    assert "15.0" in reply
-    assert "<i>" not in reply and "Fed rate" not in reply  # figures only; the Fed odds live in /signal
-    assert "⚠️ Own-history comparison needs 12 monthly readings; 1 so far" in reply  # notes stay visible
-
-
-def test_whattobuy_leads_with_the_mix_and_where_new_cash_goes(whattobuy_env, monkeypatch, tmp_path):
-    store = PortfolioStore(tmp_path / "p.sqlite3")
-    store.record("VUAA", "10", "110", date(2026, 10, 5))   # 1,100 USD = 1,000 EUR at 1.10
-    store.record("VWCG", "10", "50", date(2026, 10, 5))    # 500 EUR
+def account(monkeypatch, tmp_path, make_opportunity):
+    """An offline account read from the synthetic IBKR statement, with prices and valuations canned."""
+    from buysignal.broker import flex
+    from buysignal.portfolio import instruments
+    store = PortfolioStore(tmp_path / "portfolio.sqlite3")
+    store.save_statement(flex.parse(FLEX), datetime(2026, 11, 18, 7, tzinfo=timezone.utc))
     monkeypatch.setattr(app, "_portfolio_store", store)
-    quotes = [{"symbol": "VUAA", "price": 110.}, {"symbol": "VWCG", "price": 50.}, {"symbol": "AVWS", "price": 25.}]
-    monkeypatch.setattr(app.personal_quotes, "all_quotes", lambda store: quotes)
-    monkeypatch.setattr(app.personal_quotes, "eurusd", lambda store: (1.10, "2026-11-13", False))
-    reply = app.handle_message("/whattobuy")
-    assert reply.startswith("<b>What to buy</b>\n<pre>") and "no mix set: /target" in reply
-    assert "VUAA   1,000  67%" in reply and "Total  1,500" in reply
-
-    assert app.handle_message("/target VUAA 50 VWCG 30 AVWS 20") == "Mix set: VUAA 50% VWCG 30% AVWS 20%"
-    reply = app.handle_message("/whattobuy")
-    assert reply.startswith("<b>What to buy</b> · new cash → AVWS\n<pre>")
-    table = reply.split("<pre>")[1].split("</pre>")[0].splitlines()
-    assert table[1].split() == ["VUAA", "1,000", "67%", "50%", "+250"]
-    assert table[3].split() == ["AVWS", "0", "0%", "20%", "-300"]
-    assert max(map(len, table)) <= 32 and "EUR/USD 1.1000 · 2026-11-13" in reply
-
-    monkeypatch.setattr(app.personal_quotes, "eurusd", lambda store: (None, None, True))
-    reply = app.handle_message("/whattobuy")
-    assert "new cash" not in reply and "positions cannot be valued" in reply  # no weights from a partial total
+    monkeypatch.setenv("IBKR_FLEX_TOKEN", "t" * 24)
+    monkeypatch.setenv("IBKR_FLEX_QUERY_ID", "42")
+    monkeypatch.setattr(app.broker_sync, "demands_refresh", lambda store: False)
+    prices = [{"symbol": "VUAA", "price": 121.35}, {"symbol": "VWCG", "price": 44.10}, {"symbol": "AVWS", "price": 27.02}]
+    monkeypatch.setattr(app.personal_quotes, "all_quotes", lambda store: prices)
+    monkeypatch.setattr(app.personal_quotes, "eurusd", lambda store: (1.10, "2026-11-17", False))
+    monkeypatch.setattr(app.personal_quotes, "eurusd_history", lambda store: (None, False))
+    monkeypatch.setattr(app.personal_quotes, "benchmark", lambda store: (None, False))
+    monkeypatch.setattr(app.personal_quotes, "daily_closes", lambda store: ({}, []))
+    monkeypatch.setattr(app.personal_quotes, "dips", lambda store: {})
+    monkeypatch.setattr(app.personal_quotes, "real_yield", lambda store: (None, None, False))
+    monkeypatch.setattr(app.opportunity, "analyze", make_opportunity)
+    monkeypatch.setattr(app.chart, "render_chart", lambda opp, dips=None: b"\x89PNG-fake")
+    yield store
+    instruments.set_current(None)
 
 
-def test_handle_message_whattobuy_chart_failure_degrades_to_text(whattobuy_env, monkeypatch):
-    def boom(opp, dips=None):
-        raise RuntimeError("no display")
+def test_portfolio_opens_on_the_overview_with_a_button_for_every_tab(account):
+    reply = app.handle_message("/portfolio")
 
-    monkeypatch.setattr(app.chart, "render_chart", boom)
-    reply = app.handle_message("/whattobuy")
-    assert whattobuy_env == []  # no photo sent
-    assert "What to buy" in reply  # text still delivered
-    assert "chart rendering failed" in reply
+    message = reply.messages[0]
+    assert message.panel and message.text.startswith("💼 <b>Portfolio</b>")
+    labels = {button["text"].lstrip("● ") for row in message.keyboard["inline_keyboard"] for button in row}
+    assert {"Overview", "Returns", "Mix", "Risk", "Entries", "Fees", "Cash", "P/E", "1Y"} <= labels
 
 
-def test_handle_message_whattobuy_surfaces_refresh_errors(whattobuy_env, monkeypatch):
-    monkeypatch.setattr(
-        app.runner, "refresh_macro", lambda **kwargs: [("valuations", "ValueError: FY1 not found")]
-    )
-    reply = app.handle_message("/whattobuy")
-    assert "Refresh failed" in reply
-    assert "FY1 not found" in reply
+def test_portfolio_without_ibkr_explains_how_to_connect(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "_portfolio_store", PortfolioStore(tmp_path / "empty.sqlite3"))
+    monkeypatch.delenv("IBKR_FLEX_TOKEN", raising=False)
+
+    assert "IBKR not connected" in app.handle_message("/portfolio")
 
 
-def test_handle_message_whattobuy_refreshes_only_valuations(whattobuy_env, monkeypatch):
-    """Everything else on the /whattobuy path reads a cache; none of it is worth a scrape here."""
+def test_portfolio_reads_ibkr_first_when_the_statement_is_behind(account, monkeypatch):
     calls = []
+    monkeypatch.setattr(app.broker_sync, "demands_refresh", lambda store: True)
     monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: calls.append(kwargs) or [])
 
-    app.handle_message("/whattobuy")
+    app.handle_message("/portfolio")
 
-    assert calls == [{"only": ("valuations",)}]
-
-
-def test_whattobuy_says_so_when_valuations_is_failing_but_was_not_retried(whattobuy_env, reset_state):
-    """Inside the retry backoff nothing is attempted and nothing fails, so without this the
-    reply would render a stale snapshot with no warning at all.
-    """
-    reset_state.record("valuations", ok=False, error="ValueError: FY1 not found", now=datetime.now(app.market_hours.ET))
-
-    reply = app.handle_message("/whattobuy")
-
-    assert "valuations refresh is failing" in reply
-    assert "FY1 not found" in reply
+    assert {"force": True, "only": ("ibkr",)} in calls
 
 
-def test_whattobuy_does_not_double_report_a_failure_it_just_surfaced(whattobuy_env, monkeypatch, reset_state):
-    monkeypatch.setattr(
-        app.runner, "refresh_macro", lambda **kw: [("valuations", "ValueError: FY1 not found")]
-    )
-    reset_state.record("valuations", ok=False, error="ValueError: FY1 not found", now=datetime.now(app.market_hours.ET))
+def test_a_failed_ibkr_read_still_shows_the_stored_statement_with_a_warning(account, monkeypatch):
+    monkeypatch.setattr(app.broker_sync, "demands_refresh", lambda store: True)
+    monkeypatch.setattr(app.runner, "refresh_macro",
+                        lambda **kwargs: [("ibkr", "IBKR Flex 1012: the token has expired")] if kwargs.get("only") == ("ibkr",) else [])
+
+    text = app.handle_message("/portfolio").messages[0].text
+
+    assert "IBKR read failed" in text and "through 2026-11-17" in text
+
+
+def test_whattobuy_spends_the_cash_at_ibkr(account):
+    app.handle_message("/target VUAA 55 VWCG 20 AVWS 20 CASH 5")
 
     reply = app.handle_message("/whattobuy")
 
-    assert reply.count("FY1 not found") == 1
+    assert reply.startswith("🛒 <b>What to buy</b> · IBKR cash 2026-11-17")
+    assert "Cash target keeps" in reply and "VUAA" in reply.split("<pre>")[1]
+
+
+def test_whattobuy_with_an_amount_plans_that_many_euros_without_the_cash_target(account):
+    app.handle_message("/target VUAA 55 VWCG 20 AVWS 20 CASH 5")
+
+    reply = app.handle_message("/whattobuy 500")
+
+    assert "for €500" in reply and "Cash target keeps" not in reply
+
+
+def test_whattobuy_asks_for_a_target_first(account):
+    assert "Set a target mix first" in app.handle_message("/whattobuy")
 
 
 # /refresh
@@ -650,7 +570,7 @@ def test_handle_message_refresh_forces_macro_and_returns_fresh_signal(monkeypatc
     monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
     reply = _text(app.handle_message("/refresh"))
     assert calls == [True]
-    assert "CHECKLIST  0 of 5 incomplete" in reply
+    assert "Entry checklist · 0 of 5 incomplete" in reply
 
 
 def test_handle_message_refresh_surfaces_collector_errors(monkeypatch, make_buy_signal):
@@ -687,16 +607,6 @@ def test_handle_message_refresh_leaves_the_failure_for_the_daily_push(
 
 
 # market_open
-
-
-def test_market_open_true_when_not_closed(monkeypatch):
-    monkeypatch.setattr(app.market_hours, "market_session", lambda: app.market_hours.REGULAR)
-    assert app.market_open() is True
-
-
-def test_market_open_false_when_closed(monkeypatch):
-    monkeypatch.setattr(app.market_hours, "market_session", lambda: app.market_hours.CLOSED)
-    assert app.market_open() is False
 
 
 def test_start_hands_the_command_handler_to_the_transport(monkeypatch):

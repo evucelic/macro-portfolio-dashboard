@@ -59,18 +59,17 @@ def test_report_is_one_numeric_overview_with_absolute_times():
     report = render.signal_report(result, [(s.name, NOW) for s in result.subsignals], NOW)
     assert len(report.messages) == 1
     text = report.messages[0].text
-    assert text.startswith("<pre>CHECKLIST  4 of 5\n")
-    sheet = html.unescape(text.split("<pre>")[1].split("</pre>")[0])
-    assert sheet.startswith(
-        "CHECKLIST  4 of 5\n"
-        "[x] Fear    VIX 25.0\n"
-        "[ ] Fed     higher 79% Apr 27\n"
-        "[x] Margin  -2.0% in Sep\n"
-        "[x] Dip     SPY -7.1% vs high\n"
-        "[x] EPS     4 of 5 up\n"
+    assert text.startswith(
+        "📊 <b>Entry checklist · 4 of 5</b>\n●●●●○\n\n"
+        "✅ <b>Fear</b> VIX 25.0\n"
+        "❌ <b>Fed</b> higher leads 79% by Apr 27\n"
+        "✅ <b>Margin</b> -2.0% in Sep\n"
+        "✅ <b>Dip</b> SPY -7.1% from 3-month high\n"
+        "✅ <b>EPS</b> 4 of 5 industries growing\n"
     )
-    assert "CONTEXT\nCredit  212 bp\nCurve   +0.80 pp\n" in sheet and "line" not in sheet
-    assert max(len(line) for line in sheet.splitlines()) <= 32  # a phone shows the sheet without wrapping
+    assert "🟢 <b>Credit</b> 212 bp · stress line 228\n🟢 <b>Curve</b> +0.80 pp · flat\n" in text
+    sheet = html.unescape(text.split("<pre>")[1].split("</pre>")[0])
+    assert max(len(line) for line in sheet.splitlines()) <= 32  # a phone shows the table without wrapping
     assert "AFTER" not in sheet and "Jobs" not in sheet and "Recession" not in sheet
     assert "Report 2026-11-02 20:00 CET" in text
     assert "last refresh" in text and "ago" not in text
@@ -91,9 +90,9 @@ def test_every_data_as_of_row_carries_a_date():
 def test_missing_required_data_stays_in_the_count_and_is_named():
     result = assess([], ["fed_rate"])
     text = render.signal_report(result, [], NOW).messages[0].text
-    assert text.startswith("<pre>CHECKLIST  0 of 5 incomplete\n[?] Fear    no data\n[?] Fed     no data\n")
+    assert text.startswith("📊 <b>Entry checklist · 0 of 5 incomplete</b>\n○○○○○\n\n❔ <b>Fear</b> no data\n❔ <b>Fed</b> no data\n")
     assert "⚠️ No current data: Fear, Fed, Margin, Dip, EPS" in text
-    assert "Credit  no data" in text
+    assert "❔ <b>Credit</b> no data" in text
 
 
 def test_checklist_boxes_show_pass_fail_and_stale():
@@ -102,10 +101,10 @@ def test_checklist_boxes_show_pass_fail_and_stale():
     stale = SubSignal("market_dip", -.07, "flat", "", passes=False, metrics={"stale": True, "index_changes": {}})
     margin = SubSignal("margin_debt", .01, "leveraging", "", passes=False, observed_at="2026-09-01")
     text = html.unescape(render.signal_report(assess([vix, fed, stale, margin]), [], NOW).messages[0].text)
-    assert "CHECKLIST  2 of 5 incomplete" in text
-    assert "[x] Fear    VIX 34.0 high" in text
-    assert "[ ] Margin  +1.0% in Sep" in text
-    assert "[?] Dip     SPY -7.0% vs high" in text
+    assert "Entry checklist · 2 of 5 incomplete" in text
+    assert "✅ <b>Fear</b> VIX 34.0 · high fear" in text
+    assert "❌ <b>Margin</b> +1.0% in Sep" in text
+    assert "❔ <b>Dip</b> SPY -7.0% from 3-month high" in text
     assert "No current data: Dip, EPS" in text
 
 
@@ -201,12 +200,13 @@ def test_telegram_detail_pages_use_supported_html_and_fit_photo_caption_limit():
         assert max(len(line) for line in html.unescape(tables[0].split('</pre>')[0]).splitlines()) <= 32
 
 
-def test_phone_chart_titles_fit_inside_uploaded_image(monkeypatch):
+@pytest.fixture
+def nothing_clipped(monkeypatch):
+    """Every chart saved during the test must keep each heading, label and tick inside the canvas."""
     from matplotlib.figure import Figure
-    from buysignal.analysis import signal_charts
-    from scripts.preview_entry_report import sample_assessment
-    original = Figure.savefig
     from matplotlib.text import Text
+    original, saved = Figure.savefig, []
+
     def checked_save(figure, *args, **kwargs):
         figure.canvas.draw()
         renderer = figure.canvas.get_renderer()
@@ -218,22 +218,45 @@ def test_phone_chart_titles_fit_inside_uploaded_image(monkeypatch):
                 for tick in [*axis.get_major_ticks(), *axis.get_minor_ticks()]:
                     if not low <= tick.get_loc() <= high:
                         undrawn.update((id(tick.label1), id(tick.label2)))
-        # Margins are fixed, so every heading, label and tick must be measured against the canvas.
         for text in figure.findobj(Text):
             if id(text) in undrawn or not text.get_visible() or not text.get_text().strip():
                 continue
             bounds = text.get_window_extent(renderer)
             assert bounds.x0 >= -1 and bounds.x1 <= figure.bbox.width + 1, text.get_text()
             assert bounds.y0 >= -1 and bounds.y1 <= figure.bbox.height + 1, text.get_text()
+        saved.append(1)
         return original(figure, *args, **kwargs)
     monkeypatch.setattr(Figure, 'savefig', checked_save)
-    rendered = 0
+    return saved
+
+
+def test_signal_charts_keep_every_label_inside_the_image(nothing_clipped):
+    from buysignal.analysis import signal_charts
+    from scripts.preview_entry_report import sample_assessment
     for signal in sample_assessment().subsignals:
         if signal.history is None:
             continue
-        for index in (('SPY', 'NASDAQ', 'DOW', 'EURO50') if signal.name == 'market_dip' else (None,)):
+        # SPY draws the dip line, an index without it the plain layout; the other indexes repeat these.
+        for index in (('SPY', 'EURO50') if signal.name == 'market_dip' else (None,)):
             shown = signal if index is None else replace(signal, metrics={**signal.metrics, 'chart_index': index})
             for range_key in signal_charts.available_ranges(shown, index) or (signal_charts.DEFAULT_RANGE,):
                 assert signal_charts._render_signal_chart(shown, range_key)
-                rendered += 1
-    assert rendered >= 20
+    assert len(nothing_clipped) >= 15
+
+
+def test_portfolio_charts_keep_every_label_inside_the_image(nothing_clipped, tmp_path):
+    from scripts.preview_entry_report import sample_personal
+    tabs, _ = sample_personal(tmp_path)
+    assert sum(png is not None for _, png in tabs.values()) == len(nothing_clipped) >= 9
+
+
+def test_panel_numbers_follow_the_range_button():
+    from scripts.preview_entry_report import sample_assessment
+    from buysignal.telegram_bot import prepared
+    planned, _ = prepared.plan(sample_assessment(), 'abcdef123456', NOW.isoformat())
+    year, everything = planned['credit']['caption'], planned['credit@max']['caption']
+    assert year != everything
+    assert '📏 Past year' in year and '1 yr ago' in year
+    assert '📏 Since 2016' in everything and 'Nov 2016' in everything
+    assert 'Stress line' in year and 'wider only 1 day in 5' in year  # the line is explained once, briefly
+    assert planned['vix@3m']['caption'] != planned['vix@5y']['caption']

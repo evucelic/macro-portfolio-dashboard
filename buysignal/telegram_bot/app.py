@@ -9,9 +9,10 @@ from datetime import date, datetime, timezone
 
 from buysignal import config
 from buysignal.resources import force_refreshes
-from buysignal.portfolio import plan as portfolio_plan, commands as portfolio_commands, quotes as personal_quotes, sessions as personal_sessions, presentation as personal_presentation
-from buysignal.portfolio.instruments import resolve as resolve_instrument
-from buysignal.portfolio.journal import PortfolioStore
+from buysignal.broker import sync as broker_sync
+from buysignal.portfolio import panels as portfolio_panels, plan as portfolio_plan, commands as portfolio_commands, quotes as personal_quotes, sessions as personal_sessions, presentation as personal_presentation
+from buysignal.portfolio.instruments import CASH, resolve as resolve_instrument
+from buysignal.portfolio.store import PortfolioStore
 from buysignal.portfolio.service import PrecloseService
 import os
 import logging
@@ -275,6 +276,7 @@ def _single_signal(score_fn) -> str | Report:
         return views.panel_caption(s, s.name, now.isoformat())
     key = item['chart_key']
     png = store.chart_bytes(token, key) if key else None
+    store.mark_self_panel(token)
     def delivered(panel):
         file_id = panel.pop('file_id', None)
         store.remember_media(token, key, file_id)
@@ -300,70 +302,139 @@ def _status_message() -> str:
             read=_state.last_result.label if _state.last_result is not None else None,
         )
     statuses = runner.macro_journal().statuses()
-    return render.status_message(status, statuses, datetime.now(timezone.utc))
+    text = render.status_message(status, statuses, datetime.now(timezone.utc))
+    if broker_sync.configured():
+        statement = _get_portfolio_store().account().get('statement_to', 'none yet')
+        left = broker_sync.token_days_left(_utc_now().date())
+        text += f"\n🏦 IBKR statement {render.esc(statement)}" + ("" if left is None else f" · token {left} days left")
+    return text
 
 
-def _whattobuy() -> str:
+_NOT_CONNECTED = ("🔌 <b>IBKR not connected</b>\nSet IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID in .env "
+                  "(README → Interactive Brokers). Meanwhile: /whattobuy 500 plans 500 € against your target.")
+
+
+def _read_account(store) -> list[str]:
+    """Read IBKR now if the stored statement is behind; the failure, if any, as a note."""
+    if not broker_sync.configured() or not broker_sync.demands_refresh(store):
+        return []
     with buy_signal.SIGNAL_LOCK:
-        failed = runner.refresh_macro(only=("valuations",))
-        opp = opportunity.analyze()
-    opp.notes.extend(
-        render.stale_collector_notes("valuations", failed, runner.macro_journal().statuses())
-    )
-    store = _get_portfolio_store()
+        failed = runner.refresh_macro(force=True, only=(broker_sync.NAME,))
+    return [f"IBKR read failed ({error.splitlines()[0][:120]}); showing the statement through "
+            f"{store.account().get('statement_to', 'none')}" for _, error in failed]
+
+
+def _valuations(store) -> tuple[str | None, bytes | None, list[str]]:
+    """The P/E tab: caption and chart from the valuation cache, with each ETF's own dip."""
+    with buy_signal.SIGNAL_LOCK:
+        failed = runner.refresh_macro(only=("valuations",))  # only when its daily refresh is due
+    notes = [f"valuations refresh failed ({error.splitlines()[0][:120]})" for _, error in failed]
     try:
-        # Each ETF's own distance below its high; a failed listing is simply left blank.
+        opp = opportunity.analyze()
+    except Exception as exc:
+        log.exception('Valuations unavailable')
+        return None, None, [*notes, f"valuations unavailable ({type(exc).__name__})"]
+    opp.notes.extend(render.stale_collector_notes("valuations", failed, runner.macro_journal().statuses()))
+    try:
         dips = personal_quotes.dips(store)
     except Exception:
         log.exception('ETF dip context unavailable')
         dips = {}
-    plan, notes = None, []
-    try:
-        holdings = store.holdings()
-        if holdings:
-            rate, fx_date, fx_stale = personal_quotes.eurusd(store)
-            plan = portfolio_plan.allocation(holdings, personal_quotes.all_quotes(store), rate, store.targets())
-            if plan is None:
-                notes.append("positions cannot be valued: a price or the EUR/USD rate is missing")
-            else:
-                plan["fx_date"] = fx_date
-                if fx_stale:
-                    notes.append("EUR/USD refresh failed; using the last rate")
-                if plan["destination"] is None:
-                    notes.append("no mix set: /target VUAA 60 VWCG 20 AVWS 20")
-    except Exception:
-        log.exception('Allocation unavailable')
-        notes.append("allocation unavailable")
-    try:
-        transport.send_photo(chart.render_chart(opp, dips=dips), "Forward P/E by market")
-    except Exception as exc:
-        opp.notes.append(f"chart rendering failed ({type(exc).__name__}: {exc})")
-
     real = None
     try:
         rate, observed, old = personal_quotes.real_yield(store)
-        if rate is not None:
-            real = (rate, observed)
+        real = (rate, observed) if rate is not None else None
         if old:
             notes.append("real yield refresh failed" + ("; using the last value" if rate is not None else ""))
     except Exception:
         log.exception('Real yield unavailable')
-    reply = render.opportunity_message(opp, dips, plan, notes, real)
-    return f"{render.refresh_failures(failed)}\n\n{reply}" if failed else reply
+    caption = views.caption_pages(render.opportunity_message(opp, dips, notes, real))[0]
+    try:
+        png = chart.render_chart(opp, dips=dips)
+    except Exception as exc:
+        log.warning("P/E chart failed (%s)", type(exc).__name__)
+        png = None
+    return caption, png, []
 
 
-def _cash(text: str) -> str:
-    match = re.fullmatch(r'/cash\s+(\d+(?:\.\d+)?)(?:\s*(?:eur|€))?', text.strip(), re.I)
+def _account(store, notes) -> portfolio_panels.Account:
+    left = broker_sync.token_days_left(_utc_now().date())
+    if left is not None and left <= broker_sync.TOKEN_WARNING_DAYS:
+        notes.append(f"IBKR token expires in {left} days: generate a new one and update IBKR_FLEX_TOKEN")
+    quotes = personal_quotes.all_quotes(store)
+    eurusd, _, fx_stale = personal_quotes.eurusd(store)
+    if fx_stale:
+        notes.append("EUR/USD refresh failed; using the last rate")
+    positions = store.positions()
+    try:
+        closes, stale = personal_quotes.daily_closes(store)
+        if stale:
+            notes.append("daily prices from an older copy: " + ", ".join(stale))
+    except Exception:
+        log.exception('Daily closes unavailable')
+        closes = {}
+    caption, png, more = _valuations(store)
+    history, history_stale = personal_quotes.eurusd_history(store)
+    bench, bench_stale = personal_quotes.benchmark(store)
+    if history_stale or bench_stale:
+        notes.append("EUR/USD or benchmark history from an older copy" if (history is not None and bench is not None)
+                     else "EUR/USD or benchmark history unavailable")
+    return portfolio_panels.Account(
+        positions=positions, holdings=store.holdings(), cash=store.cash(), nav=store.nav(), deposits=store.deposits(),
+        trades=store.trades(), meta=store.account(), targets=store.targets(), prices=portfolio_plan.prices(quotes, positions),
+        quotes=quotes, eurusd=eurusd, closes=closes, eurusd_history=history, benchmark=bench,
+        benchmark_name=personal_quotes.BENCHMARK.split(".")[0], valuations=caption, valuation_png=png, notes=[*notes, *more],
+    )
+
+
+def _portfolio() -> str | Report:
+    store = _get_portfolio_store()
+    if not broker_sync.configured() and not store.positions():
+        return _NOT_CONNECTED
+    account = _account(store, _read_account(store))
+    now = _utc_now()
+    tabs = portfolio_panels.build(account)
+    try:
+        token = _snapshot_store.save_panels(tabs, portfolio_panels.keyboard, now)
+    except (OSError, ValueError):
+        return tabs["pf_overview"][0] + "\nTab buttons unavailable: the panel could not be saved."
+    item = _snapshot_store.load_views(token)["views"]["pf_overview"]
+    key = item["chart_key"]
+    png = _snapshot_store.chart_bytes(token, key) if key else None
+
+    def delivered(panel):
+        _snapshot_store.remember_media(token, key, panel.pop("file_id", None))
+        panel.update(chart_key=key if panel.get("photo") else None, view="pf_overview")
+        _snapshot_store.set_panel(token, panel)
+    return Report([ReportMessage(item["caption"], key="portfolio", photo=png, keyboard=item["keyboard"],
+                                 panel=True, on_delivery=delivered)])
+
+
+def _whattobuy(text: str) -> str:
+    match = re.fullmatch(r'/whattobuy(?:\s+(\d+(?:\.\d+)?)\s*(?:eur|€)?)?', text.strip(), re.I)
     if not match:
-        return 'Use: /cash 500 (euros you want to invest now)'
+        return 'Use: /whattobuy for the cash at IBKR, or /whattobuy 500 for 500 €'
     store = _get_portfolio_store()
     targets = store.targets()
     if not targets:
-        return 'Set your mix first: /target VUAA 60 VWCG 20 AVWS 20'
-    rate, _, fx_stale = personal_quotes.eurusd(store)
+        return '🎯 Set a target mix first: /target ' + 'VUAA 60 VWCG 20 AVWS 15 CASH 5'
+    amount = float(match.group(1)) if match.group(1) else None
+    if amount is None and not broker_sync.configured() and not store.cash():
+        return _NOT_CONNECTED
+    notes = _read_account(store) if amount is None else []
+    quotes = personal_quotes.all_quotes(store)
+    eurusd, _, fx_stale = personal_quotes.eurusd(store)
+    if fx_stale:
+        notes.append('EUR/USD refresh failed; using the last rate')
     fees = store.fees()
-    result = portfolio_plan.purchase_plan(float(match.group(1)), store.holdings(), personal_quotes.all_quotes(store), rate,
-                                          targets, fees, fees.get('FX'))
+    if amount is None:
+        cash, source = store.cash(), f"IBKR cash {store.account().get('statement_to', '')}".strip()
+    else:
+        # A typed amount is new money: the cash target applies to the account, not to it.
+        cash, source = {"EUR": amount}, "for"
+        targets = {s: w for s, w in targets.items() if s != CASH}
+    result = portfolio_plan.purchase_plan(cash, store.holdings(), portfolio_plan.prices(quotes, store.positions()),
+                                          eurusd, targets, fees, fees.get('FX'))
     if result is None:
         return '⚠️ A price or the EUR/USD rate is missing; no plan.'
     overlaps = {}
@@ -371,20 +442,9 @@ def _cash(text: str) -> str:
         now = _utc_now()
         for order in result['chosen']['orders']:
             instrument = resolve_instrument(order['symbol'])
-            if instrument.us_hours:
+            if instrument.us_hours and instrument.exchange:
                 overlaps[instrument.symbol] = personal_sessions.us_overlap(now, instrument.exchange)
-    reply = personal_presentation.cash_message(result, overlaps)
-    notes = []
-    if fx_stale:
-        notes.append('⚠️ EUR/USD refresh failed; using the last rate')
-    return '\n'.join([reply, *notes])
-
-
-def _entries() -> str:
-    store = _get_portfolio_store()
-    purchases = store.purchases(limit=1000)
-    closes, stale = personal_quotes.daily_closes(store) if purchases else ({}, [])
-    return personal_presentation.entries_message(portfolio_plan.scorecard(purchases, closes), stale)
+    return personal_presentation.orders_message(result, source=source, overlaps=overlaps, notes=notes)
 
 
 def _refresh() -> Report:
@@ -397,30 +457,22 @@ def _refresh() -> Report:
 
 def handle_message(text: str) -> str | Report | None:
     text = text.strip()
-    if text.lower().startswith(('/buy', 'bought ', 'buy ', '/voidtrade', '/trades', '/holdings', '/target', '/fees')):
-        reply = portfolio_commands.handle(text, _get_portfolio_store(), source_key=transport.current_message_key())
-        if reply is not None:
-            return reply
+    if text.lower().startswith(('/target', '/fees')):
+        return portfolio_commands.handle(text, _get_portfolio_store())
     if text == '/portfolio':
-        store = _get_portfolio_store()
-        return personal_presentation.portfolio_message(personal_quotes.all_quotes(store), store.holdings())
+        return _portfolio()
     # Outside market hours prefer the cache: the data cannot have moved.
     open_now = market_open()
     if text == "/signal":
         return _signal_report(compute_signal(allow_refresh=open_now))
     if text == "/vix":
         return _single_signal(lambda: vix_signal.score(allow_refresh=open_now))
-    if text in ("/dip", "/trend"):
-        # /trend is an alias: trend sits in each index's panel.
+    if text == "/dip":
         return _single_signal(lambda: market_signal.score(allow_refresh=open_now))
     if text in _SIGNAL_COMMANDS:
         return _single_signal(_SIGNAL_COMMANDS[text])
-    if text == "/whattobuy":
-        return _whattobuy()
-    if text.lower().startswith("/cash"):
-        return _cash(text)
-    if text == "/entries":
-        return _entries()
+    if text.lower().startswith("/whattobuy"):
+        return _whattobuy(text)
     if text == "/refresh":
         return _refresh()
     if text == "/status":
@@ -431,7 +483,8 @@ def handle_message(text: str) -> str | Report | None:
 
 
 def handle_callback(query) -> None:
-    interactive.handle_callback(query, _snapshot_store)
+    message = query.get('message', {}).get('message_id')
+    interactive.handle_callback(query, _snapshot_store, run=lambda job: transport.navigate(message, job))
 
 
 def start() -> None:
