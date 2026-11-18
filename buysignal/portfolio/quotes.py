@@ -1,7 +1,7 @@
 """Quotes and daily closes for the listings, benchmarks, EUR/USD and the TIPS yield, cached in the store."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
-import os
 import math
 import threading
 
@@ -67,76 +67,39 @@ def get(store, instrument, *, now=None, refresh=True):
                 return cached
         elif not refresh:
             return {'symbol': instrument.symbol, 'currency': instrument.currency, 'price': None}
-        try:
-            result = _fetch(instrument, now)
-        except Exception as exc:
-            log.warning('Personal quote failed for %s (%s)', instrument.yahoo, type(exc).__name__)
-            result = dict(cached or {'symbol': instrument.symbol, 'currency': instrument.currency, 'price': None})
-            result.update(last_attempt=now.isoformat(), refresh_failed=True)
+    try:
+        result = _fetch(instrument, now)
+    except Exception as exc:
+        log.warning('Personal quote failed for %s (%s)', instrument.yahoo, type(exc).__name__)
+        result = dict(cached or {'symbol': instrument.symbol, 'currency': instrument.currency, 'price': None})
+        result.update(last_attempt=now.isoformat(), refresh_failed=True)
+    with _LOCK:
         store.save_quote(instrument.symbol, result)
-        return result
+    return result
+
+
+def _each(items, fetch):
+    """fetch(item) for every item concurrently, results in order."""
+    items = list(items)
+    if len(items) < 2:
+        return [fetch(item) for item in items]
+    with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
+        return list(pool.map(fetch, items))
 
 
 def all_quotes(store, *, now=None, refresh=True):
-    result = []
-    for instrument in instruments.all():
+    def one(instrument):
         try:
-            result.append(get(store, instrument, now=now, refresh=refresh))
+            return get(store, instrument, now=now, refresh=refresh)
         except Exception as exc:
             log.warning('Personal quote cache unavailable for %s (%s)', instrument.symbol, type(exc).__name__)
-            result.append({'symbol': instrument.symbol, 'currency': instrument.currency, 'price': None})
-    return result
-
-
-_DIP_TTL_SEC = 3600  # daily closes: an hour-old reading is as current as the data
-
-
-def _fetch_dip(instrument, now):
-    """This listing's distance below its own 3-month high, in its trading currency."""
-    from buysignal.signals.market_signal import analyze_series
-    frame = yf.Ticker(instrument.yahoo).history(period='1y', interval='1d', auto_adjust=True, timeout=YAHOO_TIMEOUT_SEC)
-    if frame is None or frame.empty or 'Close' not in frame:
-        raise ValueError('No daily price history')
-    closes = pd.to_numeric(frame.Close, errors='coerce').dropna()
-    index = pd.to_datetime(closes.index)
-    closes.index = pd.DatetimeIndex(index.tz_localize(None) if index.tz is not None else index).normalize()
-    closes = closes[~closes.index.duplicated(keep='last')].sort_index()
-    if closes.index[-1] > now.tz_localize(None).normalize() + pd.Timedelta(days=1):
-        raise ValueError('Future price observation')
-    facts = analyze_series(closes, instrument.symbol)
-    return {'symbol': instrument.symbol, 'drawdown': facts['drawdown'], 'monthly': facts['monthly'],
-            'observed_at': facts['observed_at'], 'peak_date': facts['peak_date'], 'retrieved_at': now.isoformat()}
-
-
-def dips(store, *, now=None, refresh=True):
-    """{symbol: dip facts} for the listings whose history is available; a failure omits only that one."""
-    now = pd.Timestamp(now or datetime.now(timezone.utc))
-    now = now.tz_localize('UTC') if now.tzinfo is None else now.tz_convert('UTC')
-    result = {}
-    for instrument in instruments.all():
-        key = instrument.symbol + ':dip'
-        cached = None
-        try:
-            with _LOCK:
-                cached = store.quote(key)
-                age = (now - pd.Timestamp(cached['retrieved_at'])).total_seconds() if cached else None
-                if cached and (not refresh or 0 <= age < _DIP_TTL_SEC):
-                    result[instrument.symbol] = cached
-                    continue
-                if not refresh:
-                    continue
-                fresh = _fetch_dip(instrument, now)
-                store.save_quote(key, fresh)
-                result[instrument.symbol] = fresh
-        except Exception as exc:
-            log.warning('Dip history failed for %s (%s)', instrument.yahoo, type(exc).__name__)
-            if cached:
-                result[instrument.symbol] = {**cached, 'refresh_failed': True}
-    return result
+            return {'symbol': instrument.symbol, 'currency': instrument.currency, 'price': None}
+    return _each(instruments.all(), one)
 
 
 _DAILY_TTL_SEC = 12 * 3600
 _DAILY_PERIOD = '5y'
+_FX_TTL_SEC = 3600  # the latest EUR/USD close: an hour-old reading is as current as the data
 
 
 def _fetch_closes(yahoo, period):
@@ -160,17 +123,18 @@ def _cached_series(store, key, yahoo, period, ttl, now, refresh):
             return _series(cached), False
         if not refresh:
             return None, False
-        try:
-            closes = _fetch_closes(yahoo, period)
-            if closes.index[-1] > now.tz_localize(None).normalize() + pd.Timedelta(days=1):
-                raise ValueError('Future price observation')
-            payload = {'retrieved_at': now.isoformat(),
-                       'closes': {day.strftime('%Y-%m-%d'): float(value) for day, value in closes.items()}}
+    try:
+        closes = _fetch_closes(yahoo, period)
+        if closes.index[-1] > now.tz_localize(None).normalize() + pd.Timedelta(days=1):
+            raise ValueError('Future price observation')
+        payload = {'retrieved_at': now.isoformat(),
+                   'closes': {day.strftime('%Y-%m-%d'): float(value) for day, value in closes.items()}}
+        with _LOCK:
             store.save_quote(key, payload)
-            return closes, False
-        except Exception as exc:
-            log.warning('Daily history failed for %s (%s)', yahoo, type(exc).__name__)
-            return (_series(cached), True) if cached else (None, True)
+        return closes, False
+    except Exception as exc:
+        log.warning('Daily history failed for %s (%s)', yahoo, type(exc).__name__)
+        return (_series(cached), True) if cached else (None, True)
 
 
 def _series(payload):
@@ -187,8 +151,9 @@ def _utc(now):
 def daily_closes(store, *, now=None, refresh=True):
     """({symbol: closes in the trading currency}, [symbols served from an old copy])."""
     now, result, stale = _utc(now), {}, []
-    for instrument in instruments.all():
-        series, old = _cached_series(store, instrument.symbol + ':daily', instrument.yahoo, _DAILY_PERIOD, _DAILY_TTL_SEC, now, refresh)
+    listed = instruments.all()
+    found = _each(listed, lambda i: _cached_series(store, i.symbol + ':daily', i.yahoo, _DAILY_PERIOD, _DAILY_TTL_SEC, now, refresh))
+    for instrument, (series, old) in zip(listed, found):
         if series is not None:
             result[instrument.symbol] = series
         if old:
@@ -211,7 +176,7 @@ def session_closes(store, *, now=None):
 
 def eurusd(store, *, now=None, refresh=True):
     """(dollars per euro, observation date, stale) from the latest daily close; (None, None, True) if never fetched."""
-    series, old = _cached_series(store, 'EURUSD:fx', 'EURUSD=X', '5d', _DIP_TTL_SEC, _utc(now), refresh)
+    series, old = _cached_series(store, 'EURUSD:fx', 'EURUSD=X', '5d', _FX_TTL_SEC, _utc(now), refresh)
     if series is None:
         return None, None, True
     return float(series.iloc[-1]), series.index[-1].date().isoformat(), old
@@ -231,16 +196,17 @@ def real_yield(store, *, now=None, refresh=True):
             return cached['value'], cached['date'], False
         if not refresh:
             return None, None, True
-        try:
-            latest = fetch_series(REAL_YIELD_SERIES).iloc[-1]
-            if not -.05 < latest.value / 100 < .15:
-                raise ValueError('Implausible real yield')
-            payload = {'retrieved_at': now.isoformat(), 'value': float(latest.value) / 100, 'date': latest.date.date().isoformat()}
+    try:
+        latest = fetch_series(REAL_YIELD_SERIES).iloc[-1]
+        if not -.05 < latest.value / 100 < .15:
+            raise ValueError('Implausible real yield')
+        payload = {'retrieved_at': now.isoformat(), 'value': float(latest.value) / 100, 'date': latest.date.date().isoformat()}
+        with _LOCK:
             store.save_quote(REAL_YIELD_SERIES, payload)
-            return payload['value'], payload['date'], False
-        except Exception as exc:
-            log.warning('Real yield failed (%s)', type(exc).__name__)
-            return (cached['value'], cached['date'], True) if cached else (None, None, True)
+        return payload['value'], payload['date'], False
+    except Exception as exc:
+        log.warning('Real yield failed (%s)', type(exc).__name__)
+        return (cached['value'], cached['date'], True) if cached else (None, None, True)
 
 
 def eurusd_history(store, *, now=None, refresh=True):
@@ -248,9 +214,17 @@ def eurusd_history(store, *, now=None, refresh=True):
     return _cached_series(store, 'EURUSD:daily', 'EURUSD=X', _DAILY_PERIOD, _DAILY_TTL_SEC, _utc(now), refresh)
 
 
-BENCHMARK = os.environ.get('BUYSIGNAL_BENCHMARK', 'VWCE.DE')  # Vanguard FTSE All-World, accumulating, Xetra, EUR
+# Accumulating UCITS ETFs quoted in euros on Xetra, so their closes are total returns for a euro investor.
+BENCHMARKS = {'S&P 500': 'SXR8.DE', 'All-World': 'VWCE.DE'}
 
 
-def benchmark(store, *, now=None, refresh=True):
-    """(daily closes of the benchmark in euros, stale)."""
-    return _cached_series(store, BENCHMARK + ':bench', BENCHMARK, _DAILY_PERIOD, _DAILY_TTL_SEC, _utc(now), refresh)
+def benchmarks(store, *, now=None, refresh=True):
+    """({name: daily closes in euros}, [names served from an old copy or missing])."""
+    result, stale, now = {}, [], _utc(now)
+    found = _each(BENCHMARKS.items(), lambda item: _cached_series(store, item[1] + ':bench', item[1], _DAILY_PERIOD, _DAILY_TTL_SEC, now, refresh))
+    for name, (series, old) in zip(BENCHMARKS, found):
+        if series is not None:
+            result[name] = series
+        if old or series is None:
+            stale.append(name)
+    return result, stale

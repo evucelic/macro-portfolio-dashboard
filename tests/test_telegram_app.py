@@ -140,7 +140,7 @@ def test_a_change_in_the_count_sends_one_push(monkeypatch, sent):
     app.handle_tick(_count(1), None, now)
     assert sent == []  # the first complete read after a start is the baseline
     app.handle_tick(_count(2), None, now + timedelta(hours=1))
-    assert len(sent) == 1 and sent[0].startswith("🔢 <b>Checklist 1 → 2 of 5</b>") and "Entry checklist · 2 of 5" in sent[0]
+    assert len(sent) == 1 and sent[0].startswith("<b>Checklist 1 → 2 of 5</b>") and "Entry checklist · 2 of 5" in sent[0]
     app.handle_tick(_count(2), None, now + timedelta(hours=2))
     from buysignal.signals.buy_signal import assess
     app.handle_tick(assess([]), None, now + timedelta(hours=3))  # an incomplete read is not a change
@@ -178,7 +178,7 @@ def test_the_end_of_day_report_carries_a_count_change_and_logs_the_session(monke
     monkeypatch.setattr(app, "compute_signal", lambda: result)
     app.handle_tick(result, None, now=_ct(20))
     app.handle_tick(result, None, now=_ct(21))
-    assert len(sent) == 1 and sent[0].startswith("📅 <b>End of day</b>\n\n🔢 <b>Checklist 1 → 3 of 5</b>")
+    assert len(sent) == 1 and sent[0].startswith("<b>End of day</b>\n\n<b>Checklist 1 → 3 of 5</b>")
     rows = checklist_log.read(checklist_log_path)
     assert len(rows) == 1 and rows[0]["session"] == "2026-07-24" and rows[0]["count"] == 3
     assert rows[0]["etfs"] == {"VWCG": {"close": 60.5, "observed": "2026-07-24", "currency": "EUR"}}
@@ -479,7 +479,7 @@ FLEX = (Path(__file__).parent / "fixtures" / "flex_statement.xml").read_bytes()
 
 
 @pytest.fixture
-def account(monkeypatch, tmp_path, make_opportunity):
+def account(monkeypatch, tmp_path):
     """An offline account read from the synthetic IBKR statement, with prices and valuations canned."""
     from buysignal.broker import flex
     from buysignal.portfolio import instruments
@@ -493,23 +493,22 @@ def account(monkeypatch, tmp_path, make_opportunity):
     monkeypatch.setattr(app.personal_quotes, "all_quotes", lambda store: prices)
     monkeypatch.setattr(app.personal_quotes, "eurusd", lambda store: (1.10, "2026-11-17", False))
     monkeypatch.setattr(app.personal_quotes, "eurusd_history", lambda store: (None, False))
-    monkeypatch.setattr(app.personal_quotes, "benchmark", lambda store: (None, False))
+    monkeypatch.setattr(app.personal_quotes, "benchmarks", lambda store: ({}, []))
     monkeypatch.setattr(app.personal_quotes, "daily_closes", lambda store: ({}, []))
-    monkeypatch.setattr(app.personal_quotes, "dips", lambda store: {})
     monkeypatch.setattr(app.personal_quotes, "real_yield", lambda store: (None, None, False))
-    monkeypatch.setattr(app.opportunity, "analyze", make_opportunity)
-    monkeypatch.setattr(app.chart, "render_chart", lambda opp, dips=None: b"\x89PNG-fake")
+    monkeypatch.setattr("buysignal.collectors.valuations.latest_forward_pe", lambda: ([("VUAA", 20.)], "October 31, 2026"))
+    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: [])
     yield store
     instruments.set_current(None)
 
 
-def test_portfolio_opens_on_the_overview_with_a_button_for_every_tab(account):
+def test_portfolio_opens_on_the_value_tab_with_a_button_for_every_tab(account):
     reply = app.handle_message("/portfolio")
 
     message = reply.messages[0]
-    assert message.panel and message.text.startswith("💼 <b>Portfolio</b>")
+    assert message.panel and message.text.startswith("<b>Value</b>")
     labels = {button["text"].lstrip("● ") for row in message.keyboard["inline_keyboard"] for button in row}
-    assert {"Overview", "Returns", "Mix", "Risk", "Entries", "Fees", "Cash", "P/E", "1Y"} <= labels
+    assert {"Value", "Returns", "Mix", "Risk", "Trades", "Cash", "Tax", "Valuation", "1Y"} <= labels
 
 
 def test_portfolio_without_ibkr_explains_how_to_connect(monkeypatch, tmp_path):
@@ -544,7 +543,7 @@ def test_whattobuy_spends_the_cash_at_ibkr(account):
 
     reply = app.handle_message("/whattobuy")
 
-    assert reply.startswith("🛒 <b>What to buy</b> · IBKR cash 2026-11-17")
+    assert reply.startswith("<b>What to buy</b> · IBKR cash 2026-11-17")
     assert "Cash target keeps" in reply and "VUAA" in reply.split("<pre>")[1]
 
 
