@@ -1,3 +1,4 @@
+from datetime import date
 import os
 import sys
 
@@ -30,8 +31,12 @@ def main(argv) -> int:
         if not token or not query:
             print("IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are not set in this environment")
             return 2
+        period = None
+        if "--period" in argv:
+            at = argv.index("--period")
+            period = (date.fromisoformat(argv[at + 1]), date.fromisoformat(argv[at + 2]))
         try:
-            payload = fetch(token, query)
+            payload = fetch(token, query, period=period)
         except FlexError as exc:
             print(f"download failed: {exc}")
             return 1

@@ -18,6 +18,8 @@ CREDIT_CSV = DATA_DIR / "creditbaa.csv"  # Baa spread (credit.csv is a different
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
 CHECKLIST_LOG = DATA_DIR / "checklistlog.jsonl"  # one line per NYSE session
 VALUATIONS_CSV = DATA_DIR / "valuations.csv"
+CAPE_CSV = DATA_DIR / "cape.csv"
+SHILLER_DATA_URL = "https://shillerdata.com/"
 CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # last Selenium session only
 REFRESH_JOURNAL_JSON = DATA_DIR / "buysignal.schedule.journal.json"
 
@@ -93,10 +95,6 @@ OPPORTUNITY_SEGMENTS = {
         "msci_code": "984000",
         "etf": "VUAA",
     },
-    "world_small": {
-        "label": "World Small Cap",
-        "msci_code": "106230",
-    },
     "world_small_value": {
         "label": "World SC Value",
         "msci_code": "139549",
@@ -111,9 +109,6 @@ OPPORTUNITY_SEGMENTS = {
 MSCI_INDEX_URL = "https://www.msci.com/indexes/index/{code}"
 MSCI_PAGE_LOAD_TIMEOUT_SEC = 60
 MSCI_RENDER_WAIT_SEC = 15
-SMALL_CAP_DISCOUNT_BANDS = (0.10, 0.20, 0.30)
-SMALL_CAP_EASING_OBS = 1
-VALUATION_Z_MIN_OBS = 12
 
 # two ticks, so a short outage doesn't cost the day
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
