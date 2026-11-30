@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from buysignal.config import VIX_STRONG
 from buysignal.signals.buy_signal import INCOMPLETE, BuySignal, usable
@@ -16,6 +16,8 @@ class Seen:
     high_fear: bool = False
     high_fear_date: date | None = None
     count: int | None = None
+    pending: tuple | None = None
+    pending_since: datetime | None = None
 
 
 def is_alerting(result: BuySignal) -> bool:
@@ -60,3 +62,13 @@ def decide(seen: Seen, result: BuySignal, today: date) -> tuple[str, Seen]:
     if complete and seen.count is not None and seen.count != result.passing_count:
         lines.append(f"<b>Checklist {seen.count} → {result.passing_count} of {result.required_count}</b>")
     return ("\n".join(lines) + "\n\n" if lines else ""), after
+
+
+def confirm(seen: Seen, heading: str, after: Seen, now: datetime, hold: timedelta) -> tuple[str, Seen]:
+    if not heading:
+        return "", replace(after, pending=None, pending_since=None)
+    key = (after.alerting, after.high_fear, after.count)
+    since = seen.pending_since if seen.pending == key else now
+    if now - since < hold:
+        return "", replace(seen, pending=key, pending_since=since)
+    return heading, replace(after, pending=None, pending_since=None)

@@ -4,7 +4,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from buysignal import config
 from buysignal.resources import force_refreshes
@@ -53,6 +53,7 @@ class _State:
     last_result: BuySignal | None = None
     seen: pushes.Seen = pushes.Seen()
     last_report_date: date | None = None
+    reviews: dict | None = None
 
 
 _state = _State(start_time=datetime.now(timezone.utc))
@@ -114,13 +115,47 @@ def _deliver_preclose(sessions, now):
     with _notification_lock:
         with _lock:
             seen = _state.seen
-        heading, after = pushes.decide(seen, result, now.astimezone(market_hours.CT).date())
+        heading, after = _decide(seen, result, now)
         delivered = _deliver_report(result, heading, prefix=prefix, now=now, preclose=sessions)
         if delivered:
             with _lock:
                 _state.last_result = result
                 _state.seen = after
     return delivered
+
+
+def _decide(seen, result, now):
+    heading, after = pushes.decide(seen, result, now.astimezone(market_hours.CT).date())
+    return pushes.confirm(seen, heading, after, now, timedelta(seconds=config.PUSH_CONFIRM_SEC))
+
+
+def reviews_due(local: datetime, sent: dict) -> list[str]:
+    if local.hour < config.REVIEW_HOUR_LOCAL:
+        return []
+    due = []
+    if local.weekday() == 6 and sent.get("week") != local.date():
+        due.append("week")
+    if local.day == 1 and sent.get("month") != local.date():
+        due.append("month")
+    return due
+
+
+def _send_reviews(result: BuySignal | None, now: datetime) -> None:
+    local = now.astimezone(views.local_zone())
+    with _lock:
+        sent = dict(_state.reviews or {})
+        result = result or _state.last_result
+    periods = reviews_due(local, sent)
+    if not periods:
+        return
+    result = result or compute_signal()
+    sessions = checklist_log.read()
+    cutoffs = {"week": local.date(), "month": local.date() - timedelta(days=1)}
+    texts = [views.review(result, period, cutoffs[period], sessions) for period in periods]
+    text = "\n\n".join(text for text in texts if text)
+    if text and transport.send(text):
+        with _lock:
+            _state.reviews = {**sent, **{period: local.date() for period in periods}}
 
 
 def _start_personal():
@@ -184,6 +219,7 @@ def report_result(
     cached: BuySignal | None,
     compute,
 ) -> BuySignal | None:
+    """This tick's result, a new one if there is none, or the cached one after a failure."""
     if result is not None:
         return result
     if error is None:
@@ -206,23 +242,13 @@ def handle_tick(result: BuySignal | None, error: Exception | None, now: datetime
         due = report_due(now_ct, _state.last_report_date, config.DAILY_REPORT_HOUR_CT)
         cached_result = _state.last_result
     if due:
+        # once a day
         runner.refresh_macro(force=True, now=now_et)
         reported = report_result(None, error, cached_result, compute_signal)
         if reported is not None:
-            prefix = (
-                f"⚠️ latest tick failed ({render.esc(str(error))}); showing last cached data\n\n"
-                if error is not None
-                else ""
-            )
-            with _notification_lock:
-                with _lock:
-                    seen = _state.seen
-                heading, after = pushes.decide(seen, reported, now_ct.date())
-                if _deliver_report(reported, "<b>End of day</b>\n\n" + heading, prefix, now=now):
-                    with _lock:
-                        _state.last_report_date = now_ct.date()
-                        _state.last_result = reported
-                        _state.seen = after
+            with _lock:
+                _state.last_report_date = now_ct.date()
+                _state.last_result = reported
             _log_session(reported, now)
             result = reported
 
@@ -232,15 +258,18 @@ def handle_tick(result: BuySignal | None, error: Exception | None, now: datetime
         if transport.send(render.refresh_failures([(name, failure)])):
             journal.mark_reported(name, now_et)
 
-    with _lock:
-        reported_today = due and _state.last_report_date == now_ct.date()
-    if result is None or reported_today:
+    try:
+        with _notification_lock:
+            _send_reviews(result, now)
+    except Exception:
+        log.exception("Review not sent")
+    if result is None:
         return
 
     with _notification_lock:
         with _lock:
             seen = _state.seen
-        heading, after = pushes.decide(seen, result, now_ct.date())
+        heading, after = _decide(seen, result, now)
         if not heading or _deliver_report(result, heading, now=now):
             with _lock:
                 _state.seen = after
