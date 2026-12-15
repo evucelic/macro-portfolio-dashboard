@@ -11,3 +11,5 @@ __pycache__/
 .agents/
 .codex/
 CLAUDE.md
+data-server/
+.impeccable/
