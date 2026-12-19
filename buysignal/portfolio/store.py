@@ -46,6 +46,8 @@ class PortfolioStore:
                 CREATE TABLE IF NOT EXISTS nav (day TEXT PRIMARY KEY, cash TEXT NOT NULL, total TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS deposits (day TEXT PRIMARY KEY, amount TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS account (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS goals (name TEXT PRIMARY KEY COLLATE NOCASE, rank INTEGER NOT NULL, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             ''')
         self._publish_instruments()
 
@@ -216,3 +218,52 @@ class PortfolioStore:
         with self.connection() as db:
             db.executemany('INSERT OR IGNORE INTO notifications VALUES (?,?,?)',
                            [(s.exchange, str(s.session_date), now.isoformat()) for s in sessions])
+
+    def goals(self):
+        """The owner's goals, first claim first."""
+        from buysignal.portfolio.goals import Goal
+        with self.connection() as db:
+            rows = db.execute('SELECT payload FROM goals ORDER BY rank').fetchall()
+        result = []
+        for row in rows:
+            data = json.loads(row[0])
+            for key in ('start', 'end', 'sell'):
+                data[key] = date.fromisoformat(data[key]) if data.get(key) else None
+            result.append(Goal(**data))
+        return result
+
+    def save_goal(self, goal, first=False):
+        """Add or replace a goal by name; a new goal claims after the others unless `first`."""
+        from dataclasses import asdict
+        payload = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in asdict(goal).items()}
+        with self.connection() as db:
+            existing = db.execute('SELECT rank FROM goals WHERE name=?', (goal.name,)).fetchone()
+            if first:
+                rank = (db.execute('SELECT MIN(rank) FROM goals').fetchone()[0] or 0) - 1
+            elif existing:
+                rank = existing[0]
+            else:
+                rank = (db.execute('SELECT MAX(rank) FROM goals').fetchone()[0] or 0) + 1
+            db.execute('DELETE FROM goals WHERE name=?', (goal.name,))
+            db.execute('INSERT INTO goals VALUES (?,?,?)', (goal.name, rank, json.dumps(payload)))
+
+    def remove_goal(self, name) -> bool:
+        with self.connection() as db:
+            return db.execute('DELETE FROM goals WHERE name=?', (name,)).rowcount > 0
+
+    def order_goals(self, names) -> None:
+        """Claim order as given; goals left out keep their place after the named ones."""
+        with self.connection() as db:
+            listed = [row[0] for row in db.execute('SELECT name FROM goals ORDER BY rank')]
+            wanted = [n for n in names if any(n.lower() == x.lower() for x in listed)]
+            rest = [x for x in listed if all(x.lower() != n.lower() for n in wanted)]
+            db.executemany('UPDATE goals SET rank=? WHERE name=?', [(i, n) for i, n in enumerate([*wanted, *rest])])
+
+    def setting(self, key, default=None):
+        with self.connection() as db:
+            row = db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def set_setting(self, key, value) -> None:
+        with self.connection() as db:
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', (key, json.dumps(value, allow_nan=False)))
