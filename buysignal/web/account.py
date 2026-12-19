@@ -1,0 +1,68 @@
+"""The account from what the bot stored. Nothing is fetched here."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import os
+
+import pandas as pd
+
+from buysignal import config
+from buysignal.portfolio import panels, plan, quotes
+
+STATUS = config.DATA_DIR / "web" / "status.json"
+STALE_AFTER_SEC = 2 * 86400
+
+
+def write_status(notes: list[str], now: datetime | None = None) -> None:
+    """Called by the bot after it reads the account."""
+    STATUS.parent.mkdir(parents=True, exist_ok=True)
+    temp = STATUS.with_suffix(".tmp")
+    temp.write_text(json.dumps({"at": (now or datetime.now(timezone.utc)).isoformat(), "notes": notes}))
+    os.replace(temp, STATUS)
+
+
+def status() -> dict:
+    try:
+        return json.loads(STATUS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def read(store, now: datetime | None = None) -> panels.Account:
+    now = now or datetime.now(timezone.utc)
+    listed = quotes.all_quotes(store, now=now, refresh=False)
+    eurusd, _, _ = quotes.eurusd(store, now=now, refresh=False)
+    closes, _ = quotes.daily_closes(store, now=now, refresh=False)
+    history, _ = quotes.eurusd_history(store, now=now, refresh=False)
+    benchmarks, _ = quotes.benchmarks(store, now=now, refresh=False)
+    positions = store.positions()
+    notes = list(status().get("notes") or [])
+    old = []
+    for symbol in closes:
+        cached = store.quote(symbol + ":daily")
+        if cached and (now - pd.Timestamp(cached["retrieved_at"])).total_seconds() > STALE_AFTER_SEC:
+            old.append(symbol)
+    if old:
+        notes.append("prices not refreshed for two days: " + ", ".join(old))
+    return panels.Account(
+        positions=positions, holdings=store.holdings(), cash=store.cash(), nav=store.nav(), deposits=store.deposits(),
+        trades=store.trades(), meta=store.account(), targets=store.targets(), prices=plan.prices(listed, positions),
+        quotes=listed, eurusd=eurusd, closes=closes, eurusd_history=history, benchmarks=benchmarks,
+        history_complete=store.history_complete(), today=now.date(), notes=notes)
+
+
+def fed() -> tuple[pd.DataFrame | None, bool]:
+    from buysignal.collectors import fed_rate
+    try:
+        return fed_rate.latest_fedwatch(), False
+    except (OSError, ValueError, TypeError):
+        try:
+            return pd.read_csv(config.FEDWATCH_CSV, parse_dates=["meeting_date"]), True
+        except (OSError, ValueError):
+            return None, True
+
+
+def checklist():
+    from buysignal.signals import buy_signal
+    return buy_signal._compute_signal(None, allow_refresh=False)

@@ -22,3 +22,36 @@ services:
         max-size: 10m
         max-file: "3"
     restart: unless-stopped
+
+  # The dashboard is public through Caddy, so it gets no .env, no internet access and a read-only filesystem.
+  # It reads what the bot stores in ./data.
+  web:
+    image: ghcr.io/evucelic/buy-signal:${IMAGE_TAG:-latest}
+    container_name: buysignal-web
+    command: ["python", "-m", "buysignal.web"]
+    environment:
+      - DASHBOARD_URL=${DASHBOARD_URL:-}
+      - DASHBOARD_OWNER_ID=${TELEGRAM_CHAT_ID:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ./data:/app/data
+    networks: [dashboard]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${WEB_MEMORY_LIMIT:-384m}
+    cpus: ${WEB_CPUS:-0.5}
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+    restart: unless-stopped
+
+networks:
+  dashboard:
+    name: buysignal-dashboard
+    internal: true   # no internet access, Caddy joins it

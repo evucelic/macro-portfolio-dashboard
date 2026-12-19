@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>BuySignal</title>
+<link rel="preload" href="static/fonts/barlow-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="static/app.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="static/vendor/lightweight-charts-5.4.0.js" defer></script>
+<script src="static/app.js" defer></script>
+</head>
+<body>
+<header class="top"><span id="asof"></span></header>
+<main>
+  <section id="view-home" class="view"></section>
+  <section id="view-markets" class="view" hidden></section>
+  <section id="view-portfolio" class="view" hidden></section>
+  <section id="view-goals" class="view" hidden></section>
+  <p class="credit">Charts: <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts</a></p>
+</main>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-view="home" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>Home</button>
+  <button role="tab" data-view="markets"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16c2.5 0 3-6 5.5-6s3 4 5.5 4 3-8 5.5-8"/><path d="M3 20h18"/></svg>Markets</button>
+  <button role="tab" data-view="portfolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-9M10 20V5M15 20v-6M20 20V9"/></svg>Portfolio</button>
+  <button role="tab" data-view="goals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h11l-2.5 4L17 12H6"/></svg>Goals</button>
+</nav>
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
