@@ -527,6 +527,11 @@ def start() -> None:
     """Start polling for commands in a background thread."""
     transport.start(handle_message, handle_callback)
     try:
+        from buysignal.web import jobs as dashboard
+        dashboard.start(_get_portfolio_store, lambda store: _account(store, _read_account(store)))
+    except Exception:
+        log.exception('Dashboard jobs could not start')
+    try:
         _start_personal()
     except Exception:
         log.exception('Personal pre-close service could not start')

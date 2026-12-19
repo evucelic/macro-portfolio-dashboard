@@ -1,12 +1,8 @@
 __pycache__/
-data/*.csv
-data/*.json
-data/*.log*
+data/
 .venv/
 idea.md
 .env
-data/reports/
-data/*.sqlite3*
 notes/
 reports/
 research_notes/

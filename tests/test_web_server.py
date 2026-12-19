@@ -1,0 +1,84 @@
+"""The dashboard server: a fixed file set under the secret prefix, data and writes only for the owner's launch."""
+import json
+import threading
+from http.client import HTTPConnection
+
+import pytest
+
+from buysignal.web import auth, server
+from tests.test_web_auth import KEY, OWNER, signed
+
+PREFIX = "/k3y"
+
+
+class FakeApi:
+    def get(self, name, params):
+        return {"view": name, "params": params} if name == "series" else None
+
+    def post(self, name, body):
+        if name != "calc/sell":
+            return None
+        if body.get("need", 0) <= 0:
+            raise ValueError("need must be positive")
+        return {"ok": body["need"]}
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    (tmp_path / "index.html").write_text("<!doctype html><title>BuySignal</title>")
+    (tmp_path / "secret.py").write_text("x")
+    httpd = server._Server(("127.0.0.1", 0), server.make_handler(FakeApi(), server.Settings(KEY, OWNER, PREFIX), tmp_path))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    now = int(auth.time.time())
+
+    def call(method, path, body=None, headers=None):
+        connection = HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=5)
+        connection.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers or {})
+        response = connection.getresponse()
+        return response.status, response.read(), dict(response.getheaders())
+    yield call, now
+    httpd.shutdown()
+
+
+def test_only_the_prefix_serves_and_only_known_files(site):
+    call, _ = site
+    assert call("GET", "/")[0] == 404 and call("GET", "/api/series")[0] == 404
+    assert call("GET", PREFIX)[2]["Location"] == PREFIX + "/"
+    status, body, headers = call("GET", PREFIX + "/")
+    assert status == 200 and b"BuySignal" in body and "frame-ancestors" in headers["Content-Security-Policy"]
+    assert headers["Server"] == "-"
+    assert call("GET", PREFIX + "/static/secret.py")[0] == 404
+    assert call("GET", PREFIX + "/static/../index.html")[0] == 404
+    assert call("PUT", PREFIX + "/")[0] == 405
+    assert call("GET", "/health")[1] == b"ok"
+
+
+def test_data_needs_the_owners_launch_data(site):
+    call, now = site
+    assert call("GET", PREFIX + "/api/series?range=1Y")[0] == 401
+    assert call("GET", PREFIX + "/api/series", headers={"Authorization": "tma " + signed(user_id=7, signed_at=now)})[0] == 401
+    status, body, headers = call("GET", PREFIX + "/api/series?range=1Y", headers={"Authorization": "tma " + signed(signed_at=now)})
+    assert status == 200 and json.loads(body)["params"] == {"range": "1Y"} and headers["Cache-Control"] == "no-store"
+    old = call("GET", PREFIX + "/api/series", headers={"Authorization": "tma " + signed(signed_at=now - 7 * 3600)})
+    assert old[0] == 401 and json.loads(old[1]) == {"error": "expired"}
+
+
+def test_writes_need_launch_data_under_an_hour_old_and_a_small_json_body(site):
+    call, now = site
+    url = PREFIX + "/api/calc/sell"
+    old = {"Authorization": "tma " + signed(signed_at=now - 2 * 3600), "Content-Type": "application/json"}
+    fresh = {"Authorization": "tma " + signed(signed_at=now), "Content-Type": "application/json"}
+    assert call("POST", url, {"need": 100}, old)[0] == 401
+    assert json.loads(call("POST", url, {"need": 100}, fresh)[1]) == {"ok": 100}
+    assert call("POST", url, {"need": 100}, {**fresh, "Content-Type": "text/plain"})[0] == 415
+    assert call("POST", url, {"need": -1}, fresh)[0] == 400
+    assert call("POST", url, {"pad": "x" * 9000}, fresh)[0] == 413
+    assert call("POST", PREFIX + "/api/nope", {"need": 1}, fresh)[0] == 404
+
+
+def test_repeated_bad_signatures_lock_that_address_out(site):
+    call, now = site
+    forged = {"Authorization": "tma " + signed(user_id=7, signed_at=now), "X-Forwarded-For": "203.0.113.9"}
+    statuses = [call("GET", PREFIX + "/api/series", headers=forged)[0] for _ in range(server.FAILS_ALLOWED + 1)]
+    assert statuses[:server.FAILS_ALLOWED] == [401] * server.FAILS_ALLOWED and statuses[-1] == 429
+    assert call("GET", PREFIX + "/api/series", headers={"Authorization": "tma " + signed(signed_at=now)})[0] == 200

@@ -30,6 +30,32 @@ Reports: pre-close (16:30 Zagreb) on Xetra/London days; week review Sunday 20:00
 | `/vix` `/fedrate` `/margin` `/dip` `/sector` `/credit` `/curve` | one reading |
 | `/refresh`, `/status` | fresh data; health |
 
+## Dashboard
+
+Telegram Mini App, opened from the chat's menu button (no commands). Its own container, `web`; on when `DASHBOARD_URL` is set.
+
+| Tab | |
+|---|---|
+| Home | account, last session, week, YTD, gain; buy plan in whole shares for the cash on the account (or the usual monthly deposit) against the target mix; the five entry conditions and two context readings; goals; tax; unusual days of held funds; headlines |
+| Markets | regime first: each checklist condition with its own history and rule line (VIX, Fed meeting odds and the 6-month path, margin debt m/m, S&P 500 63-session drawdown, industry EPS forecasts), credit and curve as context; S&P 500 in € (3 months) with headlines on the sessions they reached; EUR vs USD/JPY/GBP/CHF/CNY; heatmap of held funds, indices, US sectors, commodities and bonds in € over 1D–1Y, coloured by log return ÷ (daily σ of the past year × √sessions); a row opens its last 22 sessions as daily columns with that day's headlines |
+| Portfolio | value vs paid in, buys marked; your own buys and sales replayed into 16 € funds and two strategies (same €, same days, your cash untouched, so the gap is fund choice only); mix vs target; rebalance-or-pay-tax per overweight listing; gain turning tax-free per month, lots; trades vs month average (collapsed) |
+| Goals | claims on the money in order; add, edit, reorder in the app; cash first, then shares; sale plan and tax on the sell day; outlook cone = p10/p50/p90 of today's holdings over every past window of the same length, shorter windows for the path; raise-cash calculator |
+
+| Security | |
+|---|---|
+| Access | only Telegram launch data signed for this bot, user id = `TELEGRAM_CHAT_ID`, signed < 6 h ago (writes < 1 h) |
+| Key | the bot writes `data/web/webapp.key` (HMAC of the token, 0600); the web container never sees `.env` |
+| Path | Caddy forwards only the secret path of `DASHBOARD_URL` and drops everything else unanswered |
+| Container | internal docker network (no internet), read-only root, no capabilities, uid 1000, 384 MB |
+| Server | fixed file set loaded at start, 8 KB JSON bodies, 8 parallel requests, 10 bad signatures per address → 10 min lockout |
+
+| Env | |
+|---|---|
+| `DASHBOARD_URL` | `https://buysignal.<ip>.sslip.io/<32 random chars>`; the same path goes in the Caddyfile |
+| `GLANCE_ENABLED=0` | no pinned glance message |
+
+The bot fetches for it: account and quotes every 15 min, markets and comparison funds (Yahoo, 10 y daily) and ECB rates every 12 h, headlines every 10 min.
+
 ## Portfolio tabs
 
 Value and Returns have 3M / 1Y / All buttons and open on All.
