@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>Bank of Japan：RSS</title>
+<link>http://www.boj.or.jp/en/rss/whatsnew.xml?id=1002</link>
+<atom:link href="http://www.boj.or.jp/en/rss/whatsnew.xml?id=1002" rel="self" type="application/rss+xml" />
+<description></description>
+<item>
+<title>Tankan (Dec.): Comprehensive Data Set</title>
+<description></description>
+<pubDate>Tue, 15 Dec 2026 08:50:00 +0900</pubDate>
+<link>http://www.boj.or.jp/en/statistics/tk/tankan12b.htm</link>
+<guid>http://www.boj.or.jp/en/statistics/tk/tankan12b.htm</guid>
+</item>
+<item>
+<title>Japanese Government Bonds Held by the Bank of Japan</title>
+<description></description>
+<pubDate>Mon, 14 Dec 2026 17:00:00 +0900</pubDate>
+<link>http://www.boj.or.jp/en/statistics/boj/other/mei/release/2026/mei261210.xlsx</link>
+<guid>http://www.boj.or.jp/en/statistics/boj/other/mei/release/2026/mei261210.xlsx</guid>
+</item>
+<item>
+<title>Bank of Japan Accounts (December 10)</title>
+<description></description>
+<pubDate>Mon, 14 Dec 2026 10:00:00 +0900</pubDate>
+<link>http://www.boj.or.jp/en/statistics/boj/other/acmai/release/2026/ac261210.htm</link>
+<guid>http://www.boj.or.jp/en/statistics/boj/other/acmai/release/2026/ac261210.htm</guid>
+</item>
+</channel>
+</rss>

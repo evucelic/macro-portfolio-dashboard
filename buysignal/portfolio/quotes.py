@@ -113,7 +113,7 @@ def _fetch_closes(yahoo, period):
     return closes[~closes.index.duplicated(keep='last')].sort_index()
 
 
-def _cached_series(store, key, yahoo, period, ttl, now, refresh):
+def _cached_series(store, key, yahoo, period, ttl, now, refresh, fetch=None):
     """The last good copy is kept when a fetch fails."""
     with _LOCK:
         cached = store.quote(key)
@@ -123,7 +123,7 @@ def _cached_series(store, key, yahoo, period, ttl, now, refresh):
         if not refresh:
             return None, False
     try:
-        closes = _fetch_closes(yahoo, period)
+        closes = fetch() if fetch else _fetch_closes(yahoo, period)
         if closes.index[-1] > now.tz_localize(None).normalize() + pd.Timedelta(days=1):
             raise ValueError('Future price observation')
         payload = {'retrieved_at': now.isoformat(),
@@ -203,7 +203,10 @@ def real_yield(store, *, now=None, refresh=True):
 
 
 def eurusd_history(store, *, now=None, refresh=True):
-    return _cached_series(store, 'EURUSD:daily', 'EURUSD=X', _DAILY_PERIOD, _DAILY_TTL_SEC, _utc(now), refresh)
+    """ECB rates, because Yahoo's EURUSD=X can be a point off over a month."""
+    from buysignal.collectors.ecb import reference_rates
+    return _cached_series(store, 'EURUSD:ecb', 'ECB EXR USD', None, _DAILY_TTL_SEC, _utc(now), refresh,
+                          fetch=lambda: reference_rates('USD', start='2015-01-01'))
 
 
 # accumulating ETFs in euros on Xetra, so the close is the total return

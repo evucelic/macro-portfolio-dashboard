@@ -1,0 +1,36 @@
+{
+ "continue": {
+  "rvcontinue": "20261214234843|1391550566",
+  "continue": "||"
+ },
+ "query": {
+  "normalized": [
+   {
+    "fromencoded": false,
+    "from": "Portal:Current_events/2026_December_14",
+    "to": "Portal:Current events/2026 December 14"
+   }
+  ],
+  "pages": [
+   {
+    "pageid": 85043405,
+    "ns": 100,
+    "title": "Portal:Current events/2026 December 14",
+    "revisions": [
+     {
+      "revid": 1391550598,
+      "parentid": 1391550566,
+      "timestamp": "2026-12-14T23:48:56Z",
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Current events|year=2026|month=12|day=14|top=yes}}\n<!-- All news items below this line -->\n'''Armed conflicts and attacks'''\n*[[Islamic terrorism in Europe]]\n**[[Terrorism in Norway]]\n***A politician from the [[Progress Party (Norway)|Norwegian Progress Party]] in [[Sveio (village)|Sveio]], near [[Haugesund]] is found killed in his own garage, and a [[Romanian]] Muslim convert is apprehended and arrested on suspicion of murder. The [[Norwegian Police Security Service]] does not yet rule out an [[Islamic extremist]] motive; the suspect is wanted internationally and is not a Norwegian citizen. [https://informat.ro/en/diaspora/romanian-man-wanted-in-norway-suspected-of-killing-local-politician-152308 (informant)][https://www.utenfilter.no/2026/12/14/muslimske-baciu-cosmin-pagrepet-etter-sveio-drapet/ (Uten Filter)]\n\n'''Business and economy'''\n*[[The European Central Bank]] announced that design proposal H, based on the theme ''Rivers and birds: resilience in diversity'', has been selected for the next series of [[euro]] banknotes. [https://www.euronews.com/2026/12/14/ecb-unveils-new-euro-banknotes-featuring-rivers-and-birds-to-replace-bridges-and-windows (Euronews)][https://apnews.com/article/euro-banknotes-redesign-ecb-lagarde-4239e5fa686910e1f6e0313aeb081837 (AP)]\n\n'''Disasters and accidents'''\n*Six people are killed and two others are injured after a [[Structure fire|fire]] razes a [[residential area]] in [[Santa Rosa, Nueva Ecija]], [[Philippines]]. [https://newsinfo.inquirer.net/2357632/6-including-7-year-old-boy-dead-in-nueva-ecija-fire/ (''Philippine Daily Inquirer'')]\n\n'''Politics and elections'''\n*[[2026 Transnistrian presidential election]]\n**In preliminary results from yesterday's election in [[Moldova]]'s [[List of states with limited recognition|unrecognized separatist region]] of [[Transnistria]], deputy [[Prime Minister of Transnistria|prime minister]] [[Vitali Neagu]] is elected as [[President of Transnistria|president]]. [https://www.reuters.com/world/separatist-moldovan-region-elects-deputy-pm-new-leader-2026-12-14/ (Reuters)] \n<!-- All news items above this line -->\n{{Current events|year=2026|month=12|day=14|bottom=yes}}"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
