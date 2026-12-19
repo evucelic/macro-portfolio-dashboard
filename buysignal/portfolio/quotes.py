@@ -114,7 +114,7 @@ def _fetch_closes(yahoo, period):
     return closes[~closes.index.duplicated(keep='last')].sort_index()
 
 
-def _cached_series(store, key, yahoo, period, ttl, now, refresh):
+def _cached_series(store, key, yahoo, period, ttl, now, refresh, fetch=None):
     """(series, stale): unadjusted daily closes kept in the quote cache; the last good copy outlives a failed fetch."""
     with _LOCK:
         cached = store.quote(key)
@@ -124,7 +124,7 @@ def _cached_series(store, key, yahoo, period, ttl, now, refresh):
         if not refresh:
             return None, False
     try:
-        closes = _fetch_closes(yahoo, period)
+        closes = fetch() if fetch else _fetch_closes(yahoo, period)
         if closes.index[-1] > now.tz_localize(None).normalize() + pd.Timedelta(days=1):
             raise ValueError('Future price observation')
         payload = {'retrieved_at': now.isoformat(),
@@ -210,8 +210,13 @@ def real_yield(store, *, now=None, refresh=True):
 
 
 def eurusd_history(store, *, now=None, refresh=True):
-    """(daily dollars per euro over five years, stale) for converting dollar closes day by day."""
-    return _cached_series(store, 'EURUSD:daily', 'EURUSD=X', _DAILY_PERIOD, _DAILY_TTL_SEC, _utc(now), refresh)
+    """(dollars per euro by day at the ECB reference rate, stale) for converting dollar closes day by day.
+
+    Yahoo's EURUSD=X drifts from the official rate by up to a point over a month; tax and returns use the ECB's.
+    """
+    from buysignal.collectors.ecb import reference_rates
+    return _cached_series(store, 'EURUSD:ecb', 'ECB EXR USD', None, _DAILY_TTL_SEC, _utc(now), refresh,
+                          fetch=lambda: reference_rates('USD', start='2015-01-01'))
 
 
 # Accumulating UCITS ETFs quoted in euros on Xetra, so their closes are total returns for a euro investor.

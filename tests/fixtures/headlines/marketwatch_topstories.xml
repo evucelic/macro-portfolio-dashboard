@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0"
+>
+<channel>
+<title>MarketWatch.com - Top Stories</title>
+<description>MarketWatch, a leading publisher of business and financial news, offers users up-to-the minute news, investment tools, and subscription products.</description>
+<link>http://www.marketwatch.com/</link>
+<language>en-us</language>
+<copyright>Copyright &#169; Dow Jones &amp; Company, Inc. All rights reserved.</copyright>
+<lastBuildDate>Tue, 15 Dec 2026 23:09:21 GMT</lastBuildDate>
+<ttl>60</ttl>
+<image>
+<title>MarketWatch.com - Top Stories</title>
+<url>https://www.marketwatch.com/rss/marketwatch.gif</url>
+<link>http://www.marketwatch.com/</link>
+</image>
+<item>
+<guid isPermaLink="false">WP-MKTW-0005393778</guid>
+<title>Nvidia&#x2019;s stock has officially shed 50% in less than 50 trading days: &#x2018;We think it will be hard for a while&#x2019;</title>
+<description>Analysts recommend patience as Nvidia&#x2019;s stock gets swept up in a tug-of-war between risks and business fundamentals.</description>
+<link>https://www.marketwatch.com/story/nvidias-stock-has-officially-shed-50-in-less-than-50-trading-days-we-think-it-will-be-hard-for-a-while-781ee437?mod=mw_rss_topstories</link>
+<pubDate>Tue, 15 Dec 2026 23:07:00 GMT</pubDate>
+<dc:creator>Emily Bary</dc:creator>
+
+</item>
+<item>
+<guid isPermaLink="false">WP-MKTW-0005393650</guid>
+<title>Warren Buffett&#x2019;s will: Radical transparency or TMI?</title>
+<description>When you&#x2019;re planning for yourself, you might choose a trust instead to protect your heirs.</description>
+<link>https://www.marketwatch.com/story/warren-buffetts-will-radical-transparency-or-tmi-453164b0?mod=mw_rss_topstories</link>
+<pubDate>Tue, 15 Dec 2026 22:48:00 GMT</pubDate>
+<dc:creator>Beth Pinsker</dc:creator>
+
+</item>
+</channel>
+</rss>

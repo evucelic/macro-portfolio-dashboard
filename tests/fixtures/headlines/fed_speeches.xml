@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<rss version="2.0">
+    <channel>
+        <title>FRB: Speeches</title>
+        <link><![CDATA[https://www.federalreserve.gov/feeds/feeds.htm]]></link>
+        <description><![CDATA[Speeches of Federal Reserve Officials]]></description>
+        <language>en</language>
+        <item>
+            <title>Bowman, Introductory Remarks</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/speech/bowman20261215a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/speech/bowman20261215a.htm]]></guid>            
+            <description><![CDATA[Speech At the Financial Stability Board Virtual Outreach Event on the Consultation Report for Regulatory and Supervisory Modernisation (via pre-recorded video)]]></description>
+            <category>Speech</category>
+            <pubDate><![CDATA[Tue, 15 Dec 2026 12:00:00 GMT]]></pubDate>    
+        </item>
+        <item>
+            <title>Cook, Continuous Improvement in Financial Stability Analysis</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/speech/cook20261211a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/speech/cook20261211a.htm]]></guid>            
+            <description><![CDATA[Speech At the New York Association for Business Economics, New York, New York]]></description>
+            <category>Speech</category>
+            <pubDate><![CDATA[Fri, 11 Dec 2026 19:15:00 GMT]]></pubDate>    
+        </item>
+    </channel>
+</rss>

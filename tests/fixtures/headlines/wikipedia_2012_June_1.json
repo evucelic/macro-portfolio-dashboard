@@ -1,0 +1,36 @@
+{
+ "continue": {
+  "rvcontinue": "20120601234351|495538380",
+  "continue": "||"
+ },
+ "query": {
+  "normalized": [
+   {
+    "fromencoded": false,
+    "from": "Portal:Current_events/2012_June_1",
+    "to": "Portal:Current events/2012 June 1"
+   }
+  ],
+  "pages": [
+   {
+    "pageid": 35994112,
+    "ns": 100,
+    "title": "Portal:Current events/2012 June 1",
+    "revisions": [
+     {
+      "revid": 495538993,
+      "parentid": 495538380,
+      "timestamp": "2012-06-01T23:50:16Z",
+      "slots": {
+       "main": {
+        "contentmodel": "wikitext",
+        "contentformat": "text/x-wiki",
+        "content": "{{Current events header|2012|06|1}}\n<!-- All news items below this line -->\n;Armed conflicts and attacks\n* The UN Human Rights Council votes to condemn the the Syrian regime's massacre of civilians at Houla and elsewhere despite Russian opposition to the resolution. [http://www.timesofisrael.com/un-rights-body-condemns-syria-for-houla-massacre/ (The Times of Israel)]\n\n;Business and economics\n*World stock markets hit their lowest level in 2012. [http://www.guardian.co.uk/business/2012/jun/01/world-markets-global-crisis-deepens (''The Guardian'')]\n*Traders discover the code 'XGD CURNCY', representing the [[Greek drachma]], on Bloomberg, creating a buzz over what this might mean. [http://www.guardian.co.uk/business/blog/2012/jun/01/eurozone-crisis-global-slowdown-irish-referendum#block-22 (''The Guardian'')]\n\n"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>Liberty Street Economics</title>
+	<atom:link href="https://libertystreeteconomics.newyorkfed.org/feed/" rel="self" type="application/rss+xml" />
+	<link>https://libertystreeteconomics.newyorkfed.org/</link>
+	<description></description>
+	<lastBuildDate>Mon, 14 Dec 2026 18:01:06 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=7.1.5</generator>
+<site xmlns="com-wordpress:feed-additions:1">195427084</site>	<item>
+		<title>A Novel Way to Recover the Equity Term Structure</title>
+		<link>https://libertystreeteconomics.newyorkfed.org/2026/12/a-novel-way-to-recover-the-equity-term-structure/</link>
+					<comments>https://libertystreeteconomics.newyorkfed.org/2026/12/a-novel-way-to-recover-the-equity-term-structure/#respond</comments>
+		
+		<dc:creator><![CDATA[]]></dc:creator>
+		<pubDate>Tue, 15 Dec 2026 12:00:00 +0000</pubDate>
+				<category><![CDATA[Financial Markets]]></category>
+		<category><![CDATA[Forecasting]]></category>
+		<category><![CDATA[Stocks]]></category>
+		<guid isPermaLink="false">https://libertystreeteconomics.newyorkfed.org/?p=47815</guid>
+
+					<description><![CDATA[What is the connection between maturity and risk compensation in equity markets? It is a central question in asset pricing, shedding light on investor preferences, expectations, and risks in the economy. However, the direct measurement of maturity-specific expected returns is a great challenge. It requires assumptions on firm cash flows, the economy, and the behavior of realized returns as most of the time we cannot easily observe such objects in the data. In this <em>Liberty Street Economics</em> post, we discuss a novel approach to measuring the whole term structure of equity risk premia based on the implied cost of capital approach and the cross-section of stock returns and fundamentals, following work with my coauthors in <a href="https://www.newyorkfed.org/research/staff_reports/sr1203">a recent Staff Report</a>.]]></description>
+										
+					
+					<wfw:commentRss>https://libertystreeteconomics.newyorkfed.org/2026/12/a-novel-way-to-recover-the-equity-term-structure/feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">47815</post-id>	</item>
+		<item>
+		<title>When Flood Insurance Prices Reflect Risk, Who Stays Covered?</title>
+		<link>https://libertystreeteconomics.newyorkfed.org/2026/12/when-flood-insurance-prices-reflect-risk-who-stays-covered/</link>
+					<comments>https://libertystreeteconomics.newyorkfed.org/2026/12/when-flood-insurance-prices-reflect-risk-who-stays-covered/#comments</comments>
+		
+		<dc:creator><![CDATA[]]></dc:creator>
+		<pubDate>Mon, 14 Dec 2026 12:00:00 +0000</pubDate>
+				<category><![CDATA[Climate Change]]></category>
+		<category><![CDATA[Inequality]]></category>
+		<guid isPermaLink="false">https://libertystreeteconomics.newyorkfed.org/?p=47846</guid>
+
+					<description><![CDATA[Policymakers face a difficult challenge: aligning insurance premiums more closely with risk without reducing coverage, particularly for lower-income households. In late 2021 and early 2022, the Federal Emergency Management Agency (FEMA), which administers the National Flood Insurance Program (NFIP), began implementing a reform designed to align premiums more closely with flood risk. It lowered premiums for some policyholders and raised them for others, with annual caps limiting how quickly increases could phase in. Data show the number of NFIP policies fell sharply after the reform. In this post based on our work in progress,<sup>1</sup> and using higher-income communities as the benchmark, we find that renewal rates were roughly 0.5 to 0.8 percentage points lower in middle-income communities and 1.3 to 1.6 percentage points lower in lower-income communities. Moreover, within lower-income communities, declines were roughly twice as large among higher-risk properties as among lower-risk properties.]]></description>
+										
+					
+					<wfw:commentRss>https://libertystreeteconomics.newyorkfed.org/2026/12/when-flood-insurance-prices-reflect-risk-who-stays-covered/feed/</wfw:commentRss>
+			<slash:comments>1</slash:comments>
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">47846</post-id>	</item>
+	</channel>
+</rss>

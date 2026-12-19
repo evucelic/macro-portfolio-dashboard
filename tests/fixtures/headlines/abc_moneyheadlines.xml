@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:abcnews="http://abcnews.com/content/">
+        <channel>
+        <title>ABC News: Business</title>
+        <link>http://abcnews.com</link>
+        <description></description>
+        <image>
+        <title>ABC News: Business</title>
+            <url>https://s.abcnews.com/images/site/abcnews_google_rss_logo.png</url>
+            <link>http://abcnews.com</link>
+        </image>
+        <item>
+                
+			<title><![CDATA[ Climate change and government policies threaten nomadic life in Western Sahara and Morocco]]></title>
+                <link><![CDATA[https://abcnews.com/Business/wireStory/climate-change-government-policies-threaten-nomadic-life-western-138932381]]></link>
+			<guid><![CDATA[https://abcnews.com/Business/wireStory/climate-change-government-policies-threaten-nomadic-life-western-138932381]]></guid>
+            
+            <pubDate>Tue, 15 Dec 2026 02:08:46 -0500</pubDate>
+                <description><![CDATA[Nomadic life in the Sahara Desert is slowly disappearing due to climate change, economic pressures and government policies]]></description>
+                    <category>Business</category>
+            </item><item>
+                
+			<title><![CDATA[ Bank of Japan finds in 'tankan' report that businesses are optimistic ]]></title>
+                <link><![CDATA[https://abcnews.com/Business/wireStory/bank-japan-finds-tankan-report-businesses-optimistic-economy-138895199]]></link>
+			<guid><![CDATA[https://abcnews.com/Business/wireStory/bank-japan-finds-tankan-report-businesses-optimistic-economy-138895199]]></guid>
+            
+            <pubDate>Mon, 14 Dec 2026 05:42:14 -0500</pubDate>
+                <description><![CDATA[Japan&rsquo;s business optimism is growing, according to a closely watched quarterly survey by the Bank of Japan called &ldquo;tankan.&rdquo;]]></description>
+                    <category>Business</category>
+            </item><item>
+                
+			<title><![CDATA[ US, Vietnam sign trade deal that includes Boeing planes and end to nearly all tariffs on US goods]]></title>
+                <link><![CDATA[https://abcnews.com/Business/wireStory/us-vietnam-sign-trade-deal-includes-boeing-planes-138918765]]></link>
+			<guid><![CDATA[https://abcnews.com/Business/wireStory/us-vietnam-sign-trade-deal-includes-boeing-planes-138918765]]></guid>
+            
+            <pubDate>Mon, 14 Dec 2026 16:38:28 -0500</pubDate>
+                <description><![CDATA[President Donald Trump says U.S. and Vietnamese leaders have signed a trade deal that includes the purchase of Boeing planes and an end to nearly all tariffs on American goods]]></description>
+                    <category>Business</category>
+            </item>
+        </channel>
+    </rss>
