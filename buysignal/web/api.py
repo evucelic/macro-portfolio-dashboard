@@ -28,6 +28,10 @@ MARKETS_TTL = 300   # its sources refresh hourly at most; parsing ~40 cached ser
 MAX_POINTS = 900
 HEAT_PERIODS = (("d1", None, 1), ("w1", 7, None), ("m1", 30, None), ("m3", 91, None), ("ytd", None, None), ("y1", 365, None))
 STRIP = 22
+# (id, name, unit) of the macro readings: "" a level, "%" a fraction, "pp" percentage points
+READINGS = (("vix", "VIX", ""), ("fed", "Fed cut odds, 6 mo", "%"), ("margin_debt", "Margin debt, m/m", "%"),
+            ("market_dip", "S&P 500 vs 3-mo high", "%"), ("credit", "Baa spread", "pp"), ("yield_curve", "10y − 3m", "pp"))
+HEADLINE_DAYS = 30
 # which regions' tier-2 news belongs on a chart; tier 1 goes everywhere, global news on every chart
 REGIONS = {"VUAA": {"US"}, "VWCG": {"EU"}, "AVWS": {"US", "EU", "JP"}, "^GSPC": {"US"}, "^NDX": {"US"}, "^RUT": {"US"},
            "RSP": {"US"}, "^STOXX": {"EU"}, "^STOXX50E": {"EU"}, "^GDAXI": {"EU"}, "^FTSE": {"EU"}, "^N225": {"JP"},
@@ -64,8 +68,8 @@ def _period_base(closes: pd.Series, today: date, days: int | None, sessions: int
 
 
 def _heat_row(sid: str, name: str, closes: pd.Series, today: date) -> dict | None:
-    """Change over each period, and how unusual it was: the log return over the period's daily volatility (past year)
-    times the square root of its sessions. The last STRIP sessions day by day, so a flat week shows what it was made of."""
+    """Change over each period; the past year's annualised volatility; the last STRIP sessions day by day, each with
+    its size in daily standard deviations so the notable ones can be picked out."""
     closes = closes.dropna()
     closes = closes[closes > 0]
     if len(closes) < 30:
@@ -76,15 +80,15 @@ def _heat_row(sid: str, name: str, closes: pd.Series, today: date) -> dict | Non
     cells = {}
     for key, days, sessions in HEAT_PERIODS:
         base = _period_base(closes, today, days, sessions)
-        if not len(base):
-            cells[key] = None
-            continue
-        n = max(1, len(closes) - len(base))
-        r = float(closes.iloc[-1] / base.iloc[-1] - 1)
-        cells[key] = {"r": r, "z": round(math.log1p(r) / (sigma * math.sqrt(n)), 2) if sigma else None}
+        cells[key] = float(closes.iloc[-1] / base.iloc[-1] - 1) if len(base) else None
     recent = logs.iloc[-STRIP:]
-    return {"id": sid, "name": name, "asof": _iso(closes.index[-1].date()), "cells": cells, "sigma": sigma,
+    return {"id": sid, "name": name, "asof": _iso(closes.index[-1].date()), "cells": cells, "last": float(closes.iloc[-1]),
+            "vol": sigma * math.sqrt(252) if sigma else None,
             "strip": [[d.strftime("%Y-%m-%d"), round(math.expm1(v), 5), round(v / sigma, 2) if sigma else None] for d, v in recent.items()]}
+
+
+def _day(value) -> str:
+    return f"{pd.Timestamp(value):%-d %b %y}"
 
 
 def _iso(value) -> str | None:
@@ -167,70 +171,178 @@ class Api:
             return None
 
     def _one(self, sid: str, account, store) -> dict:
-        """{name, kind, unit, closes (euros for prices), local (as quoted), currency, fx (ECB code), regions}."""
+        """{name, kind, unit, closes (as quoted), euros (prices in euros), currency, calendar, regions}.
+        Ids: h:<held symbol>, y:<Yahoo symbol>, fx:<currency against the euro>, r:<macro reading>."""
         kind, _, ref = sid.partition(":")
         if kind == "h":
             held = self._held(account)
             if ref not in held:
                 return {"missing": True, "name": ref}
             name, currency, closes, calendar = held[ref]
-            converted = performance.in_euros(closes, currency, account.eurusd_history) if currency != "EUR" else closes
-            return {"name": ref, "long": name, "kind": "price", "unit": "€", "closes": converted, "local": closes,
-                    "currency": currency, "fx": None if currency == "EUR" else currency, "calendar": calendar,
-                    "regions": REGIONS.get(ref, {"US", "EU"}), "missing": converted is None}
+            euros = performance.in_euros(closes, currency, account.eurusd_history) if currency != "EUR" else closes
+            return {"name": ref, "long": name, "kind": "price", "unit": currency, "closes": closes, "euros": euros,
+                    "currency": currency, "calendar": calendar, "regions": REGIONS.get(ref, {"US", "EU"})}
         if kind == "y":
             closes, meta = watch.load(store, ref)
             if closes is None:
                 return {"missing": True, "name": meta["name"], "kind": meta["kind"], "reason": "not fetched yet"}
             if meta["kind"] == "level":
                 return {"name": meta["name"], "kind": "level", "unit": "", "closes": closes, "currency": meta["currency"],
-                        "fx": None, "calendar": "XNYS", "regions": REGIONS.get(ref, {"US"})}
-            euros, code = watch.in_euros(store, closes, meta["currency"])
-            if euros is None:
-                return {"missing": True, "name": meta["name"], "kind": "price", "reason": f"no ECB rate for {code}"}
-            return {"name": meta["name"], "kind": "price", "unit": "€", "closes": euros, "local": closes,
-                    "currency": meta["currency"], "fx": code, "calendar": "XNYS" if meta["currency"] == "USD" else "XETR",
+                        "calendar": "XNYS", "regions": REGIONS.get(ref, {"US"})}
+            euros, _ = watch.in_euros(store, closes, meta["currency"])
+            return {"name": meta["name"], "kind": "price", "unit": meta["currency"] or "", "closes": closes, "euros": euros,
+                    "currency": meta["currency"], "calendar": "XNYS" if meta["currency"] == "USD" else "XETR",
                     "regions": REGIONS.get(ref, {"US", "EU"})}
         if kind == "fx":
             rates = account.eurusd_history if ref == "USD" and account is not None else watch.fx(store, ref) if store else None
             if rates is None or not len(rates):
                 return {"missing": True, "name": f"EUR/{ref}", "kind": "level", "reason": "no ECB rate"}
             return {"name": f"EUR/{ref}", "kind": "level", "unit": f"{ref} per €", "closes": rates.dropna()}
+        if kind == "r":
+            series = self._reading_series(ref)
+            name, unit = next(((n, u) for i, n, u in READINGS if i == ref), (ref, ""))
+            if series is None or not len(series):
+                return {"missing": True, "name": name, "kind": "level", "reason": "no data"}
+            return {"name": name, "kind": "level", "unit": unit, "closes": series}
         return {"missing": True, "name": sid}
 
     def markets(self, params):
         return self._memo("markets", MARKETS_TTL, self._markets)
 
     def _markets(self):
-        """Regime first (the checklist with each condition's history and rule, Fed odds), then what moved: the S&P 500
-        with its headlines, the euro against other currencies, a heatmap of markets in euros, news."""
+        """The macro readings, industry earnings, the S&P 500 with its headline days, returns in each market's own
+        currency with their volatility, the euro against other currencies, news."""
         account = self.account()
         store = self._store()
         today = self._today()
-        heat = []
+        returns = []
         held = [self._one("h:" + k, account, store) | {"id": "h:" + k} for k in self._held(account)] if account else []
         groups = [("Your funds", held)]
         for group in dict.fromkeys(g for _, _, g, kind in watch.CATALOG if kind == "price"):
             groups.append((group, [self._one("y:" + s, account, store) | {"id": "y:" + s}
                                    for s, _, g, kind in watch.CATALOG if g == group and kind == "price"]))
         for group, ones in groups:
-            rows = [_heat_row(one["id"], one["name"], one["closes"], today) for one in ones if not one.get("missing")]
-            rows = [r for r in rows if r]
+            rows = [r | {"currency": one.get("currency")} for one in ones if not one.get("missing")
+                    and (r := _heat_row(one["id"], one["name"], one["closes"], today))]
             if rows:
-                heat.append({"group": group, "rows": rows})
+                returns.append({"group": group, "rows": rows})
         fx = []
         for code in watch.FX:
             one = self._one("fx:" + code, account, store)
             row = None if one.get("missing") else _heat_row("fx:" + code, one["name"], one["closes"], today)
             if row:
-                fx.append(row | {"last": float(one["closes"].iloc[-1])})
-        fed = self._fed_block()
-        if fed:
-            series = self._fed_history()
-            fed["trend"] = points(cut(series, "1Y", today), 1, 120) if series is not None and len(series) else []
-        return {"regime": self._checklist_rows(charts=True), "fed": fed, "story": self.series({"id": "y:^GSPC", "range": "3M"}),
-                "fx": fx, "heat": heat, "days": self._day_headlines(today),
+                fx.append(row)
+        days = self._day_headlines(today)
+        story = self.series({"id": "y:^GSPC", "range": "3M"})
+        return {"readings": self._readings(), "fed": self._fed_block(), "earnings": self._earnings(), "story": story,
+                "headline_days": self._headline_days(store, days), "returns": returns, "fx": fx, "days": days,
+                "years": {"d1": 1 / 252, "w1": 5 / 252, "m1": 21 / 252, "m3": 63 / 252, "y1": 1.,
+                          "ytd": max(1, (today - date(today.year, 1, 1)).days) / 365},
                 "news": self._news({"US", "EU", "JP", "CN", "EM"}, days=3, limit=10)}
+
+    def _headline_days(self, store, days: dict) -> list:
+        """The last sessions with headlines on file, newest first, with the S&P 500's move that session."""
+        closes, _ = watch.load(store, "^GSPC") if store else (None, None)
+        moves_ = closes.pct_change() if closes is not None else pd.Series(dtype=float)
+        result = []
+        for t in sorted(days, reverse=True)[:HEADLINE_DAYS]:
+            r = moves_.get(pd.Timestamp(t))
+            result.append({"t": t, "r": _num(r), "headlines": days[t]})
+        return result
+
+    # macro readings: values and history, no verdicts
+
+    def _signals(self) -> dict:
+        if self._checklist is None:
+            return {}
+        try:
+            result = self._memo("checklist", CHECKLIST_TTL, self._checklist)
+        except Exception:
+            log.exception("Readings unavailable")
+            return {}
+        return {s.name: s for s in result.subsignals}
+
+    def _reading_series(self, ref: str) -> pd.Series | None:
+        """A reading's whole stored history in its own unit."""
+        from buysignal import config
+        if ref == "fed":
+            series = self._fed_history()
+            return series / 100 if series is not None else None
+        signal = self._signals().get(ref)
+        h = signal.history if signal is not None else None
+        if h is None or not len(h):
+            return None
+        try:
+            if ref == "vix":
+                return _dated(h, "date", "vix")
+            if ref == "margin_debt":
+                return _dated(h, "month", "debit_balances").pct_change().dropna()
+            if ref == "market_dip":
+                closes = h["SPY"].dropna()
+                return (closes / closes.shift(1).rolling(config.MARKET_DRAWDOWN_SESSIONS).max() - 1).dropna()
+            if ref in ("credit", "yield_curve"):
+                return _dated(h, "date", "spread")
+        except (KeyError, ValueError, TypeError, AttributeError):
+            log.exception("No history for %s", ref)
+        return None
+
+    def _readings(self, limit: int = 260) -> list:
+        """Each reading's latest value, its change over a month, a fact line, and its last year."""
+        signals, today = self._signals(), self._today()
+        fed = self._fed_block()
+        rows = []
+        for ref, name, unit in READINGS:
+            series = self._reading_series(ref)
+            row = {"id": ref, "name": name, "unit": unit, "kind": "bars" if ref == "margin_debt" else "line", "facts": []}
+            if series is None or not len(series):
+                rows.append(row | {"missing": True})
+                continue
+            year = cut(series, "1Y", today) if ref != "margin_debt" else series.iloc[-24:]
+            month_ago = series[series.index <= series.index[-1] - pd.Timedelta(days=30)]
+            row.update(value=float(series.iloc[-1]), asof=_iso(series.index[-1].date()),
+                       points=points(year, 4, limit), change=float(series.iloc[-1] - month_ago.iloc[-1]) if len(month_ago) else None,
+                       over="1m")
+            m = signals[ref].metrics if ref in signals else {}
+            if ref == "vix" and m.get("change") is not None:
+                row["facts"] = [f"{m['change'] * 100:+.1f}% on the day".replace("-", "−")]
+            elif ref == "margin_debt":
+                row["change"], row["over"] = m.get("yearly"), "1y"
+                row["facts"] = [f"${m['latest'] / 1000:,.0f} bn"] if m.get("latest") else []
+            elif ref == "market_dip" and m.get("peak"):
+                row["facts"] = [f"SPY ${m['price']:,.2f}", f"high ${m['peak']:,.2f} on {_day(m['peak_date'])}"]
+            elif ref == "fed" and fed and fed.get("range"):
+                row["facts"] = [f"funds {fed['range'][0]:.2f}–{fed['range'][1]:.2f}%"]
+            rows.append(row)
+        return rows
+
+    def _earnings(self) -> dict | None:
+        """The largest industries' forward EPS growth and 90-day revision, each with its companies."""
+        from buysignal import config
+        from buysignal.collectors import sectors
+        base = self._data_dir or config.DATA_DIR
+        try:
+            frame = pd.read_csv(base / config.SECTORS_CSV.name)
+        except (OSError, ValueError):
+            return None
+        members = sectors.companies(base / config.SECTOR_COMPANIES_CSV.name)
+        industries = []
+        for _, r in frame.iterrows():
+            rows = members[members["industry_key"] == r["key"]] if len(members) else members
+            companies = []
+            for _, c in rows.iterrows():
+                eps, then = _num(c.get("eps_1y")), _num(c.get("eps_90d_ago"))
+                companies.append({"symbol": str(c["symbol"]), "name": str(c.get("name") or c["symbol"]), "weight": _num(c.get("weight")),
+                                  "growth": _num(c.get("growth_1y")), "growth_0y": _num(c.get("growth_0y")),
+                                  "analysts": _num(c.get("analysts")), "up": _num(c.get("up_30d")), "down": _num(c.get("down_30d")),
+                                  "revision": eps / then - 1 if eps and then and then > 0 else None})
+            industries.append({"key": str(r["key"]), "name": str(r["industry"]), "cap": _num(r.get("market_cap")),
+                               "growth": _num(r.get("earnings_growth_estimate_1y")), "growth_0y": _num(r.get("earnings_growth_estimate_0y")),
+                               "revision": _num(r.get("revision_90d")), "coverage": _num(r.get("estimate_coverage")),
+                               "covered": _num(r.get("covered_companies")), "sampled": _num(r.get("sampled_companies")),
+                               "companies": sorted(companies, key=lambda c: -(c["weight"] or 0))})
+        stamp = str(frame["fetched_at"].iloc[0]) if "fetched_at" in frame and len(frame) else None
+        stale = stamp is None or (datetime.now(timezone.utc) - pd.Timestamp(stamp)).total_seconds() > config.SECTOR_MAX_CACHE_AGE_HOURS * 3600
+        return {"asof": stamp, "stale": stale, "industries": industries}
 
     def _day_headlines(self, today: date) -> dict:
         """{session: the day's most important headlines}, for the heatmap's daily strip."""
@@ -260,16 +372,18 @@ class Api:
         return by_day
 
     def series(self, params):
-        """One series in euros (prices) or as quoted (levels), with the headlines that landed on its sessions."""
+        """One series as quoted (in euros with eur=1, for prices), with the headlines that landed on its sessions."""
         sid = str(params.get("id") or "")
         range_key = str(params.get("range", "1Y")).upper()
         range_key = range_key if range_key in RANGES else "1Y"
         one = self._one(sid, self.account(), self._store())
         if one.get("missing"):
             return {"id": sid, "name": one.get("name", sid), "missing": True, "reason": one.get("reason", "no data")}
-        window = cut(one["closes"], range_key, self._today())
-        result = {"id": sid, "name": one["name"], "kind": one["kind"], "unit": one.get("unit", ""), "range": range_key,
-                  "points": points(window), "asof": _iso(one["closes"].index[-1].date()), "markers": []}
+        euros = str(params.get("eur", "")) == "1" and one.get("euros") is not None
+        closes = one["euros"] if euros else one["closes"]
+        window = cut(closes, range_key, self._today())
+        result = {"id": sid, "name": one["name"], "kind": one["kind"], "unit": "EUR" if euros else one.get("unit", ""),
+                  "range": range_key, "points": points(window), "asof": _iso(closes.index[-1].date()), "markers": []}
         if one["kind"] == "price" and len(window):
             result["markers"] = self._markers(window, moves.zscores(one["closes"]), one.get("calendar") or "XNYS",
                                               one.get("regions") or {"US"}, range_key)
@@ -365,10 +479,36 @@ class Api:
                          "due": f"{today.year + 1}-02-28"}
         result["lots"] = [{"symbol": l.symbol, "bought": _iso(l.bought), "shares": l.quantity, "cost": l.cost, "value": l.value,
                            "gain": l.gain, "free_from": _iso(l.free_from(history_from))} for l in lots]
+        result["funds"] = self._funds(account, lots, mix, today)
         result["free_calendar"] = [{**row, "day": _iso(row["day"])} for row in sellplan.free_calendar(lots, today, history_from)]
         if mix and full:
             result["rebalance"] = self._rebalance(account, mix, lots, realised, history_from, today)
         return result
+
+    def _funds(self, account, lots, mix, today) -> list[dict]:
+        """Each holding's euro gain split into the market's move and the currency's: a lot bought at rate b (euros per
+        unit) and worth V euros at today's rate n made V·b/n − cost in its own market and V·(1 − b/n) from the rate."""
+        weight = {r["symbol"]: r["weight"] for r in (mix or {}).get("rows", [])}
+        held = self._held(account)
+        rows = {}
+        for lot in lots:
+            row = rows.setdefault(lot.symbol, {"symbol": lot.symbol, "shares": 0., "value": 0., "cost": 0., "fx_gain": 0.})
+            row["shares"] += lot.quantity
+            row["value"] += lot.value
+            row["cost"] += lot.cost
+            if lot.local > 0 and lot.quantity > 0:
+                bought = lot.cost / lot.local
+                price = account.prices.get(lot.symbol)
+                now = lot.value / (lot.quantity * price) if price else bought
+                row["fx_gain"] += lot.value * (1 - bought / now) if now else 0.
+        result = []
+        for symbol, row in rows.items():
+            name, currency, closes, _ = held.get(symbol, (symbol, "", None, ""))
+            year = cut(closes, "1Y", today) if closes is not None else None
+            result.append(row | {"name": name, "currency": currency, "weight": weight.get(symbol), "gain": row["value"] - row["cost"],
+                                 "spark": points(year, 4, 60) if year is not None else [],
+                                 "local_1y": float(year.iloc[-1] / year.iloc[0] - 1) if year is not None and len(year) > 1 else None})
+        return sorted(result, key=lambda r: -r["value"])
 
     def _marked(self, account, past, cash: float):
         """IBKR's daily totals end at the statement; after it, today's holdings at later closes plus the statement's cash,
@@ -584,12 +724,8 @@ class Api:
         account = self.account()
         today = self._today()
         store = self._store()
-        result = {"today": _iso(today), "portfolio": None, "goals": [], "checklist": None, "buy": None,
+        result = {"today": _iso(today), "portfolio": None, "goals": [], "tape": self._readings(limit=60), "buy": None,
                   "tax": None, "moves": [], "news": [], "issues": []}
-        check = self._checklist_rows()
-        if check:
-            result["checklist"] = {k: check[k] for k in ("label", "state", "passing", "required")} | {
-                "rows": [{k: r[k] for k in ("id", "name", "status", "value", "context")} for r in check["rows"]]}
         held = set(account.closes) if account is not None else set()
         regions = set().union(*(REGIONS.get(k, {"US", "EU"}) for k in held)) if held else {"US", "EU"}
         result["news"] = self._news(regions)
@@ -653,25 +789,6 @@ class Api:
         return {"amount": amount, "basis": basis, "chosen": plan_.get("chosen"),
                 "mix": [{k: r[k] for k in ("symbol", "weight", "target")} for r in folio.get("allocation") or [] if r["symbol"] != "CASH"]}
 
-    def _checklist_rows(self, charts: bool = False) -> dict | None:
-        if self._checklist is None:
-            return None
-        try:
-            result = self._memo("checklist", CHECKLIST_TTL, self._checklist)
-        except Exception:
-            log.exception("Checklist unavailable")
-            return None
-        view = checklist_view(result)
-        if charts:
-            by = {s.name: s for s in result.subsignals}
-            for row in view["rows"]:
-                try:
-                    row["chart"] = signal_chart(by[row["id"]]) if row["id"] in by else None
-                except (KeyError, ValueError, TypeError, AttributeError, IndexError):
-                    log.exception("No chart for %s", row["id"])
-                    row["chart"] = None
-        return view
-
     def _fed_block(self) -> dict | None:
         if self._fed is None:
             return None
@@ -717,8 +834,7 @@ class Api:
         o = self.home({})
         p = o.get("portfolio") or {}
         goal = next(iter(o.get("goals") or []), None)
-        check = o.get("checklist") or {}
-        return {"total": p.get("total"), "week": p.get("week"), "ytd": p.get("ytd"), "checklist": check.get("label"),
+        return {"total": p.get("total"), "week": p.get("week"), "ytd": p.get("ytd"),
                 "goal": goal and {"name": goal["name"], "funded": goal["funded"]},
                 "next_free": (o.get("tax") or {}).get("next_free"), "move": (o.get("moves") or [None])[0], "asof": p.get("priced")}
 
@@ -777,53 +893,6 @@ class Api:
                 "pairs": pairs, "rebuild_days": rebuild, "waiting": waiting_rows}
 
 
-def checklist_view(result) -> dict:
-    """The five conditions and two context readings as rows: value, rule, status, observed."""
-    from buysignal import config
-    from buysignal.signals import buy_signal
-    by = {s.name: s for s in result.subsignals}
-    rows = []
-
-    def add(name, label, value, rule, sub="", context=False):
-        signal = by.get(name)
-        status = "context" if context else result.status(name)
-        if context and signal is not None:
-            status = "calm" if signal.passes else "stress"
-        rows.append({"id": name, "name": label, "value": value if signal is not None else "—", "rule": rule, "sub": sub,
-                     "status": status if signal is not None or context else "incomplete",
-                     "observed": signal.observed_at if signal is not None else None, "context": context})
-    s = by.get("vix")
-    add("vix", "VIX", f"{s.score:.1f}" if s else None, f"≥ {config.VIX_SOFT:g}, strong ≥ {config.VIX_STRONG:g}",
-        f"{s.metrics.get('change'):+.1%} vs prior close" if s and s.metrics.get("change") is not None else "")
-    s = by.get("fed_rate")
-    blocking = (s.metrics.get("blocking_horizons") or []) if s else []
-    add("fed_rate", "Fed path", ({"cutting": "cuts lead", "no_change": "hold leads", "hiking": "hikes lead", "flat": "tied"}
-                                 .get(s.state, s.state) if s else None),
-        "no hike leading at the next meeting, 6 m or 1 y", ("hike leads or ties at " + ", ".join(blocking)) if blocking else "")
-    s = by.get("margin_debt")
-    m = s.metrics if s else {}
-    add("margin_debt", "Margin debt", f"{m.get('change', 0):+.1%} m/m" if s else None,
-        f"falling {config.MARGIN_DELEVERAGE_MONTHS} month" + ("s" if config.MARGIN_DELEVERAGE_MONTHS > 1 else ""),
-        " · ".join(x for x in [f"${m['latest'] / 1000:,.0f} bn" if m.get("latest") else "",
-                               f"{m['yearly']:+.0%} y/y" if m.get("yearly") is not None else "",
-                               f"falling {m['falling_months']} mo" if m.get("falling_months") else ""] if x))
-    s = by.get("market_dip")
-    m = s.metrics if s else {}
-    add("market_dip", "S&P 500 dip", f"{m.get('drawdown', 0):+.1%}" if s else None,
-        f"≤ {config.MARKET_DIP_THRESHOLD:.0%} from the {config.MARKET_DRAWDOWN_SESSIONS}-session high",
-        f"SPY ${m['price']:,.2f} · high ${m['peak']:,.2f} on {m['peak_date']}" if m.get("peak") else "")
-    s = by.get("sector")
-    m = s.metrics if s else {}
-    add("sector", "Earnings outlook", f"{m.get('growing')}/{m.get('sample_size')}" if s else None,
-        f"≥ {config.SECTOR_GROWTH_QUORUM} of the top {config.SECTOR_TOP_N} industries growing")
-    s = by.get("credit")
-    add("credit", "Baa credit spread", f"{s.score:.2f} pp" if s else None, "context", s.state if s else "", context=True)
-    s = by.get("yield_curve")
-    add("yield_curve", "Yield curve", f"{s.score:+.2f} pp" if s else None, "context", s.state if s else "", context=True)
-    return {"label": result.label, "state": result.state, "passing": result.passing_count,
-            "required": len(buy_signal.REQUIRED_SIGNALS), "rows": rows}
-
-
 def _dated(frame: pd.DataFrame, date: str, column: str) -> pd.Series:
     index = pd.DatetimeIndex(pd.to_datetime(frame[date]))
     series = pd.Series(pd.to_numeric(frame[column], errors="coerce").values,
@@ -833,38 +902,6 @@ def _dated(frame: pd.DataFrame, date: str, column: str) -> pd.Series:
 
 def _recent(series: pd.Series, days: int) -> pd.Series:
     return series[series.index >= series.index[-1] - pd.Timedelta(days=days)]
-
-
-def signal_chart(signal) -> dict | None:
-    """The condition's last year with the line its rule draws; `passes` says which side of the line meets it.
-    One window for all, so moves line up down the column."""
-    from buysignal import config
-    h, name = signal.history, signal.name
-    if name == "sector" and h is not None:
-        return {"kind": "dots", "rule": config.SECTOR_GROWTH_QUORUM,
-                "items": [{"name": str(r["industry"]), "growth": _num(r["earnings_growth_estimate_1y"]),
-                           "known": bool(pd.notna(r.get("estimate_coverage")) and r["estimate_coverage"] >= config.SECTOR_MIN_ESTIMATE_COVERAGE)}
-                          for _, r in h.iterrows()]}
-    if name == "fed_rate":
-        return {"kind": "fed"}
-    if h is None or not len(h):
-        return None
-    if name == "vix":
-        series, rule, passes, unit = _recent(_dated(h, "date", "vix"), 365), config.VIX_SOFT, "above", ""
-    elif name == "margin_debt":
-        change = _dated(h, "month", "debit_balances").pct_change().dropna().iloc[-12:]
-        return {"kind": "bars", "points": points(change, 4), "rule": 0., "passes": "below", "unit": "%"}
-    elif name == "market_dip":
-        closes = h["SPY"].dropna()
-        high = closes.shift(1).rolling(config.MARKET_DRAWDOWN_SESSIONS).max()
-        series, rule, passes, unit = _recent((closes / high - 1).dropna(), 365), config.MARKET_DIP_THRESHOLD, "below", "%"
-    elif name == "credit":
-        series, rule, passes, unit = _recent(_dated(h, "date", "spread"), 365), signal.metrics.get("stress"), "below", "pp"
-    elif name == "yield_curve":
-        series, rule, passes, unit = _recent(_dated(h, "date", "spread"), 365), config.YIELD_CURVE_DEEP_INVERSION, "above", "pp"
-    else:
-        return None
-    return {"kind": "line", "points": points(series, 4, 260), "rule": rule, "passes": passes, "unit": unit}
 
 
 def _weighted_index(closes: dict[str, pd.Series], weights: dict[str, float]) -> pd.Series | None:

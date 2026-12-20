@@ -44,5 +44,5 @@ def test_a_rebalanced_mix_returns_to_its_weights_each_month():
 
 
 def test_the_glance_escapes_headlines():
-    text = jobs.glance_text({"total": 1234.5, "week": .01, "ytd": None, "checklist": "2 of 5"}, [{"title": "<b>Fed</b> cuts"}])
-    assert "€1,234" in text and "&lt;b&gt;Fed" in text and "Checklist 2 of 5" in text
+    text = jobs.glance_text({"total": 1234.5, "week": .01, "ytd": None}, [{"title": "<b>Fed</b> cuts"}])
+    assert "€1,234" in text and "&lt;b&gt;Fed" in text and "Checklist" not in text

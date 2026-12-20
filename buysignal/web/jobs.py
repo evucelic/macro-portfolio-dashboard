@@ -46,8 +46,6 @@ def glance_text(g: dict, news: list[dict]) -> str:
     lines = []
     if g.get("total") is not None:
         lines.append(f"<b>€{g['total']:,.0f}</b> · week {pct(g.get('week'))} · YTD {pct(g.get('ytd'))}")
-    if g.get("checklist"):
-        lines.append(f"Checklist {esc(g['checklist'])}")
     if g.get("goal"):
         lines.append(f"{esc(g['goal']['name'])} {g['goal']['funded'] * 100:.0f}% funded")
     if g.get("next_free"):

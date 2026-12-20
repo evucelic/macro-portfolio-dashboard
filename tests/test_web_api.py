@@ -77,11 +77,13 @@ def test_the_account_is_read_once_per_few_minutes(dashboard):
     assert len(calls) == 1
 
 
-def test_prices_show_in_euros_and_levels_as_quoted(dashboard):
+def test_prices_show_in_their_own_currency_or_in_euros_on_request(dashboard):
     api, _ = dashboard
     nikkei = api.get("series", {"id": "y:^N225", "range": "MAX"})
+    in_euros = api.get("series", {"id": "y:^N225", "range": "MAX", "eur": "1"})
     tnx = api.get("series", {"id": "y:^TNX", "range": "MAX"})
-    assert nikkei["kind"] == "price" and nikkei["points"][-1][1] == pytest.approx(150 * 300 / 150)
+    assert nikkei["kind"] == "price" and nikkei["unit"] == "JPY" and nikkei["points"][-1][1] == pytest.approx(150 * 300)
+    assert in_euros["unit"] == "EUR" and in_euros["points"][-1][1] == pytest.approx(150 * 300 / 150)
     assert tnx["kind"] == "level" and tnx["points"][-1][1] == 4.2 and tnx["markers"] == []
 
 
@@ -91,40 +93,41 @@ def test_a_missing_series_says_why(dashboard):
     assert api.get("nope", {}) is None and api.post("nope", {}) is None
 
 
-def test_home_leads_with_the_account_then_a_buy_plan_goals_and_the_conditions(dashboard):
+def test_home_leads_with_the_account_then_a_buy_plan_goals_and_a_tape_of_plain_readings(dashboard):
     api, _ = dashboard
     home = valid(api.get("home", {}))
-    assert home["portfolio"]["total"] > 0 and home["goals"][0]["name"] == "Trip"
-    rows = {r["id"]: r for r in home["checklist"]["rows"]}
-    assert rows["vix"]["status"] == "pass" and rows["fed_rate"]["status"] == "fail" and rows["sector"]["status"] == "incomplete"
-    assert rows["credit"]["status"] == "calm" and home["checklist"]["label"].startswith("1 of 5")
+    assert home["portfolio"]["total"] > 0 and home["goals"][0]["name"] == "Trip" and "checklist" not in home
+    tape = {r["id"]: r for r in home["tape"]}
+    assert list(tape) == ["vix", "fed", "margin_debt", "market_dip", "credit", "yield_curve"]
+    assert tape["vix"]["value"] == 25 and tape["vix"]["change"] > 0 and len(tape["vix"]["points"]) <= 60
+    assert tape["margin_debt"]["missing"] and not any(k in r for r in tape.values() for k in ("status", "passes", "rule"))
     buy = home["buy"]
     assert buy["basis"] in ("cash", "usual deposit") and {m["symbol"] for m in buy["mix"]} >= {"VUAA"}
     assert buy["chosen"] is None or buy["chosen"]["spent"] <= buy["amount"]
 
 
-def test_the_markets_board_is_fixed_and_scores_moves_by_their_own_volatility(dashboard):
+def test_markets_shows_returns_in_local_currency_with_volatility_and_readings_without_verdicts(dashboard):
     api, _ = dashboard
     board = valid(api.get("markets", {}))
-    groups = {g["group"]: g["rows"] for g in board["heat"]}
+    groups = {g["group"]: g["rows"] for g in board["returns"]}
     nikkei = next(r for r in groups["Indices"] if r["id"] == "y:^N225")
     assert set(nikkei["cells"]) == {"d1", "w1", "m1", "m3", "ytd", "y1"} and len(nikkei["strip"]) == 22
+    assert nikkei["currency"] == "JPY" and nikkei["last"] == pytest.approx(150 * 300) and nikkei["vol"] > 0
     assert {r["id"] for r in groups["Your funds"]} >= {"h:VUAA"}
     assert [f["name"] for f in board["fx"]][:2] == ["EUR/USD", "EUR/JPY"] and board["fed"]["meetings"]
-    rows = {r["id"]: r for r in board["regime"]["rows"]}
-    vix = rows["vix"]["chart"]
-    assert vix["kind"] == "line" and vix["rule"] == 22 and vix["passes"] == "above" and vix["points"][-1][1] == 25
-    assert rows["fed_rate"]["chart"] == {"kind": "fed"} and rows["sector"]["chart"] is None
+    vix = next(r for r in board["readings"] if r["id"] == "vix")
+    assert vix["points"][-1][1] == 25 and vix["kind"] == "line" and set(board["years"]) == set(nikkei["cells"])
+    assert api.get("series", {"id": "r:vix", "range": "MAX"})["points"][0][1] == 15
 
 
-def test_a_period_move_is_scored_against_daily_volatility_times_root_sessions():
+def test_a_return_row_carries_period_changes_and_annualised_volatility():
     days = pd.bdate_range("2025-01-01", periods=300)
     rng = np.random.default_rng(3)
     closes = pd.Series(100 * np.exp(np.cumsum(rng.normal(0, .01, len(days)))), index=days)
     row = web_api._heat_row("x", "X", closes, days[-1].date())
     sigma = np.log(closes).diff().dropna().iloc[-252:].std()
     week = closes.iloc[-1] / closes[closes.index <= days[-1] - pd.Timedelta(days=7)].iloc[-1]
-    assert row["cells"]["w1"]["z"] == pytest.approx(np.log(week) / (sigma * np.sqrt(5)), abs=.01)
+    assert row["cells"]["w1"] == pytest.approx(week - 1) and row["vol"] == pytest.approx(sigma * np.sqrt(252))
     assert row["strip"][-1][2] == pytest.approx(np.log(closes.iloc[-1] / closes.iloc[-2]) / sigma, abs=.01)
 
 
@@ -222,4 +225,29 @@ def test_the_fed_trend_reads_the_snapshot_archive(dashboard, tmp_path):
     pd.DataFrame({"horizon": ["six_month", "nearest", "six_month"], "prob_ease": [.4, .1, .55], "prob_hike": [.05, 0, .02],
                   "fetched_at": ["2026-11-01T08:00:00+00:00", "2026-11-01T08:00:00+00:00", "2026-11-17T08:00:00+00:00"]}
                  ).to_csv(tmp_path / "fedwatch_history.csv", index=False)
-    assert api.get("markets", {})["fed"]["trend"] == [["2026-11-01", 40.0], ["2026-11-17", 55.0]]
+    fed = next(r for r in api.get("markets", {})["readings"] if r["id"] == "fed")
+    assert fed["points"] == [["2026-11-01", .4], ["2026-11-17", .55]] and fed["change"] is None
+
+
+def test_a_dollar_funds_gain_splits_into_its_market_and_the_exchange_rate(dashboard):
+    api, _ = dashboard
+    funds = {f["symbol"]: f for f in valid(api.get("portfolio", {}))["funds"]}
+    vuaa, vwcg = funds["VUAA"], funds["VWCG"]
+    assert vwcg["fx_gain"] == 0 and vuaa["currency"] == "USD" and vuaa["fx_gain"] != 0
+    assert vuaa["gain"] == pytest.approx(vuaa["value"] - vuaa["cost"]) and len(vuaa["spark"]) <= 60
+
+
+def test_earnings_list_every_industry_with_its_companies(dashboard, tmp_path):
+    api, _ = dashboard
+    pd.DataFrame({"industry": ["Semis", "Banks"], "key": ["semis", "banks"], "market_cap": [9e12, 5e12],
+                  "earnings_growth_estimate_1y": [.3, -.02], "revision_90d": [.04, None], "estimate_coverage": [.9, .7],
+                  "covered_companies": [7, 6], "sampled_companies": [8, 8], "fetched_at": ["2026-11-18T06:00:00+00:00"] * 2}
+                 ).to_csv(tmp_path / "sectors.csv", index=False)
+    pd.DataFrame({"industry_key": ["semis", "semis"], "symbol": ["NVDA", "AVGO"], "name": ["Nvidia", "Broadcom"],
+                  "weight": [.4, .2], "growth_1y": [.4, .2], "eps_1y": [5.5, 8.], "eps_90d_ago": [5., 8.],
+                  "up_30d": [20, 4], "down_30d": [1, 2], "analysts": [50, 30]}).to_csv(tmp_path / "sector_companies.csv", index=False)
+    api.forget()
+    earnings = valid(api.get("markets", {}))["earnings"]
+    semis, banks = earnings["industries"]
+    assert [c["symbol"] for c in semis["companies"]] == ["NVDA", "AVGO"] and semis["companies"][0]["revision"] == pytest.approx(.1)
+    assert banks["companies"] == [] and banks["revision"] is None and earnings["asof"].startswith("2026-11-18")
