@@ -44,7 +44,7 @@ class RefreshJournal:
     def __init__(self, path: Path | str, backoff: timedelta = REFRESH_RETRY_BACKOFF):
         self._path = Path(path)
         self._backoff = backoff
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # used from the dashboard thread and the main one
         self._entries = self._load()
 
     def due(self, collector: Refreshable, now: datetime) -> bool:

@@ -13,6 +13,7 @@ from buysignal.signals.base import SubSignal
 
 log = logging.getLogger(__name__)
 
+# the loop and the dashboard both update the CSV files, one at a time
 SIGNAL_LOCK = threading.Lock()
 
 REQUIRED_SIGNALS = ("vix", "fed_rate", "margin_debt", "market_dip", "sector")

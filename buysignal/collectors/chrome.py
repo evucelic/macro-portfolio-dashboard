@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 from contextlib import ExitStack, contextmanager
 
 from selenium import webdriver
@@ -11,7 +12,9 @@ from selenium.webdriver.chrome.service import Service
 
 from buysignal.config import CHROMEDRIVER_LOG, CHROME_VERBOSE_LOG
 from buysignal.redaction import public_env
-from buysignal.resources import HEAVY_WORK_LOCK
+
+# one at a time, the container is small
+HEAVY_WORK_LOCK = threading.RLock()
 
 
 def _options(profile_dir: str) -> Options:

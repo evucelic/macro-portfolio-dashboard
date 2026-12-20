@@ -23,13 +23,3 @@ class SubSignal:
     metrics: dict = field(default_factory=dict)
     history: pd.DataFrame | None = field(default=None, repr=False, compare=False)
 
-
-def format_table(headers: list[str], rows: list[list[str]]) -> str:
-    widths = [max(len(str(cell)) for cell in col) for col in zip(headers, *rows)]
-
-    def fmt(row: list[str]) -> str:
-        return "  ".join(str(cell).ljust(w) for cell, w in zip(row, widths))
-
-    lines = [fmt(headers), "  ".join("-" * w for w in widths)]
-    lines += [fmt(row) for row in rows]
-    return "\n".join(lines)

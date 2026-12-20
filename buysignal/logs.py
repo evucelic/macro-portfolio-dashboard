@@ -16,7 +16,7 @@ BACKUP_COUNT = 3
 _OURS = "_buysignal_handler"  # marks our handlers, so calling it again replaces them
 
 # libraries that log every socket at DEBUG
-_NOISY = ("urllib3", "charset_normalizer", "matplotlib", "selenium", "yfinance", "peewee")
+_NOISY = ("urllib3", "charset_normalizer", "selenium", "yfinance", "peewee")
 
 
 def configure(path: Path | str = LOG_FILE, level: str | None = None) -> None:
