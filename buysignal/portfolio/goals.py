@@ -99,10 +99,15 @@ def parse(text: str, today: date) -> Goal:
     return replace(goal, start=start, end=end, sell=sell)
 
 
+def by_sale(goals: list[Goal]) -> list[Goal]:
+    """Goals without a sell day go last."""
+    return sorted(goals, key=lambda g: (g.sell_day is None, g.sell_day or date.max))
+
+
 def funding(goals: list[Goal], available: float, today: date) -> list[dict]:
     left = max(0., available)
     rows = []
-    for goal in goals:
+    for goal in by_sale(goals):
         claimed = min(left, goal.amount)
         left -= claimed
         sell = goal.sell_day
