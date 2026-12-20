@@ -11,6 +11,7 @@ def no_broker(monkeypatch):
     """A local .env could have a real IBKR token."""
     for name in ("IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "IBKR_FLEX_TOKEN_EXPIRES"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FRED_API_KEY", "t" * 32)   # not a real key
 
 
 @pytest.fixture(autouse=True)

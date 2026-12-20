@@ -71,7 +71,10 @@ SECTOR_TOP_CONSTITUENTS = 8   # companies per industry
 # some sources refuse the default user agent of requests
 USER_AGENT = "macro-portfolio-dashboard/1.0"
 
-FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+# the API host, because the website blocks scripts
+# Needs FRED_API_KEY (free, fredaccount.stlouisfed.org/apikeys).
+FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+
 YIELD_CURVE_SERIES = "T10Y3M"
 YIELD_CURVE_STEEP = 1.0            # the curve counts as supportive from this average (pp)
 YIELD_CURVE_DEEP_INVERSION = -1.0  # two averages in a row at or below this count as inverted

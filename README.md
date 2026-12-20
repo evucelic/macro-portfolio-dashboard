@@ -33,7 +33,9 @@ Tax is Croatian: 12% on gains, FIFO, nothing after two years.
 
 ## Data
 
-Yahoo Finance, CME FedWatch (scraped with headless Chrome), FINRA, FRED, ECB, a bunch of RSS feeds, and IBKR's Flex Web Service for the account.
+Yahoo Finance, CME FedWatch (scraped with headless Chrome), FINRA, the FRED API (free key in `FRED_API_KEY`), ECB, a bunch of RSS feeds, and IBKR's Flex Web Service for the account.
+
+This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
 
 Each NYSE session gets appended to `data/checklistlog.jsonl` and never rewritten, so at some point I can check whether any of this was worth watching.
 
