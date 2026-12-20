@@ -22,6 +22,7 @@ from macro_portfolio_dashboard.config import (
     MARGIN_XLSX_URL,
     SCRAPE_BACKOFF_SEC,
     SCRAPE_RETRIES,
+    USER_AGENT,
 )
 
 log = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ _COLUMN_MAP = {
 
 def _fetch_xlsx_bytes() -> bytes:
     """FINRA's official workbook (an xlsx is a zip, so it starts with "PK")."""
-    response = requests.get(MARGIN_XLSX_URL, timeout=30, headers={"User-Agent": "macro-portfolio-dashboard/1.0"})
+    response = requests.get(MARGIN_XLSX_URL, timeout=30, headers={"User-Agent": USER_AGENT})
     response.raise_for_status()
     if not response.content.startswith(b"PK"):
         raise ValueError("FINRA returned non-workbook content")

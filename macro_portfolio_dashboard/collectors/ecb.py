@@ -6,12 +6,14 @@ from io import StringIO
 import pandas as pd
 import requests
 
+from macro_portfolio_dashboard.config import USER_AGENT
+
 URL = "https://data-api.ecb.europa.eu/service/data/EXR/D.{currency}.EUR.SP00.A"
 
 
 def reference_rates(currency: str = "USD", start: str = "2015-01-01", timeout: int = 30) -> pd.Series:
     """Units of `currency` per euro by day, ascending; raises on a malformed or implausible reply."""
-    response = requests.get(URL.format(currency=currency), timeout=timeout,
+    response = requests.get(URL.format(currency=currency), timeout=timeout, headers={"User-Agent": USER_AGENT},
                             params={"format": "csvdata", "startPeriod": start, "detail": "dataonly"})
     response.raise_for_status()
     frame = pd.read_csv(StringIO(response.text))

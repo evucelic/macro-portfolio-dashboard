@@ -76,6 +76,9 @@ SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # covered weight / sampled top-constituent 
 SECTOR_MAX_CACHE_AGE_HOURS = 96
 SECTOR_TOP_CONSTITUENTS = 8   # top-weighted companies per industry sampled for earnings growth
 
+# Sent to public data sources instead of python-requests' default, which some of them refuse.
+USER_AGENT = "macro-portfolio-dashboard/1.0"
+
 # Yield curve (#7): 10y-3m Treasury spread, context only
 FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"  # no API key needed
 YIELD_CURVE_SERIES = "T10Y3M"

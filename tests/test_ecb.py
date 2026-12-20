@@ -2,6 +2,7 @@
 import pandas as pd
 import pytest
 
+from macro_portfolio_dashboard import config
 from macro_portfolio_dashboard.collectors import ecb
 from macro_portfolio_dashboard.portfolio import quotes
 from macro_portfolio_dashboard.portfolio.store import PortfolioStore
@@ -18,11 +19,13 @@ class Reply:
 
 
 def test_rates_are_dollars_per_euro_by_day(monkeypatch):
-    monkeypatch.setattr(ecb.requests, "get", lambda *a, **k: Reply(REPLY))
+    sent = {}
+    monkeypatch.setattr(ecb.requests, "get", lambda *a, **k: sent.update(k) or Reply(REPLY))
 
     rates = ecb.reference_rates()
 
     assert rates.to_dict() == {pd.Timestamp("2026-12-14"): 1.0754, pd.Timestamp("2026-12-15"): 1.0733}
+    assert sent["headers"]["User-Agent"] == config.USER_AGENT
 
 
 @pytest.mark.parametrize("text", ["KEY,VALUE\nx,1\n", REPLY.replace("1.0733", "0"), REPLY.replace("1.0733", "7.5")])

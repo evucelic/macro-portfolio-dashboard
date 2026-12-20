@@ -22,7 +22,6 @@ from macro_portfolio_dashboard import config
 
 log = logging.getLogger(__name__)
 DB = config.DATA_DIR / "headlines.sqlite3"
-UA = "macro_portfolio_dashboard-headlines/1.0 (personal dashboard)"
 TIMEOUT = 20
 TAXONOMY = 1
 
@@ -174,7 +173,7 @@ def poll(db, source, now: datetime, session=None) -> int:
     status = db.execute("SELECT * FROM sources WHERE id=?", (sid,)).fetchone()
     if status and status["polled_at"] and now - datetime.fromisoformat(status["polled_at"]) < timedelta(minutes=minutes):
         return 0
-    headers = {"User-Agent": UA, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"}
+    headers = {"User-Agent": config.USER_AGENT, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"}
     if status and status["etag"]:
         headers["If-None-Match"] = status["etag"]
     if status and status["modified"]:
@@ -278,7 +277,7 @@ def backfill(start: date, end: date, path=None, pause: float = 1.0) -> int:
     db = connect(path)
     added = 0
     session = requests.Session()
-    session.headers["User-Agent"] = UA
+    session.headers["User-Agent"] = config.USER_AGENT
     try:
         for sid, url in (("fed_press_index", "https://www.federalreserve.gov/json/ne-press.json"),
                          ("fed_speech_index", "https://www.federalreserve.gov/json/ne-speeches.json")):
