@@ -158,12 +158,13 @@ class PortfolioStore:
 
     def targets(self):
         with self.connection() as db:
-            return {row['symbol']: float(Decimal(row['weight']) / 100) for row in db.execute('SELECT * FROM targets')}
+            return {instruments.held_key(row['symbol']): float(Decimal(row['weight']) / 100) for row in db.execute('SELECT * FROM targets')}
 
     def set_targets(self, weights):
+        """In percent, has to add up to 100."""
         cleaned = {}
         for symbol, weight in weights.items():
-            name = instruments.CASH if symbol.upper() == instruments.CASH else instruments.resolve(symbol).symbol
+            name = instruments.CASH if symbol.strip().upper() == instruments.CASH else instruments.target_key(symbol)
             if name in cleaned:
                 raise ValueError('Name each listing once.')
             cleaned[name] = number(weight, positive=False)

@@ -4,6 +4,7 @@ VUAA trades in dollars in London.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 import threading
 
 
@@ -59,6 +60,24 @@ def set_current(items) -> None:
     global _current
     with _lock:
         _current = None if items is None else tuple(dict((i.symbol, i) for i in items).values())
+
+
+_YAHOO = re.compile(r"[A-Z0-9^][A-Z0-9.\-=]{0,14}")
+
+
+def target_key(symbol: str) -> str:
+    """Listings not held yet go by their Yahoo symbol."""
+    symbol = symbol.strip().upper()
+    try:
+        return resolve(symbol).symbol
+    except ValueError:
+        if not _YAHOO.fullmatch(symbol):
+            raise ValueError(f"{symbol or 'That'} is not a Yahoo symbol, e.g. VWCE.DE") from None
+        return symbol
+
+
+def held_key(symbol: str) -> str:
+    return next((i.symbol for i in all() if i.yahoo.upper() == symbol.upper()), symbol)
 
 
 def resolve(symbol: str) -> Instrument:

@@ -31,7 +31,7 @@ def _format_industry(row) -> str:
 
 
 def score() -> SubSignal:
-    df = sector_performance()
+    df = sector_performance().head(SECTOR_TOP_N)
     qualified = df["earnings_growth_estimate_1y"].notna() & (df["estimate_coverage"] >= SECTOR_MIN_ESTIMATE_COVERAGE)
     growing = int(((df["earnings_growth_estimate_1y"] > 0) & qualified).sum())
     unknown = len(df) - int(qualified.sum())

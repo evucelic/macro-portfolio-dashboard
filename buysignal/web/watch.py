@@ -65,7 +65,22 @@ def fx_key(currency: str) -> str:
 
 
 def wanted(store) -> list[str]:
-    return list(dict.fromkeys([*BY_SYMBOL, *(s for s, _, _ in COMPARISONS)]))
+    return list(dict.fromkeys([*BY_SYMBOL, *(s for s, _, _ in COMPARISONS), *new_targets(store)]))
+
+
+def new_targets(store) -> list[str]:
+    from buysignal.portfolio import instruments
+    held = {i.symbol for i in instruments.all()}
+    return [s for s in (store.targets() if store else {}) if s != instruments.CASH and s not in held]
+
+
+def listing(store, symbol: str) -> tuple[float | None, str | None]:
+    """(None, None) until the bot has fetched it."""
+    closes, meta = load(store, symbol)
+    if closes is None or not len(closes):
+        return None, None
+    code, factor = CURRENCY.get(meta.get("currency") or "", (meta.get("currency"), 1.))
+    return float(closes.iloc[-1]) / factor, code
 
 
 def _fetch(symbol: str) -> tuple[pd.Series, dict]:

@@ -13,6 +13,7 @@ VIX_HISTORY_CSV = DATA_DIR / "vixhistory.csv"  # daily, from 1990
 FEDWATCH_CSV = DATA_DIR / "fedwatch.csv"
 MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
+SECTOR_COMPANIES_CSV = DATA_DIR / "sector_companies.csv"
 MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
 CREDIT_CSV = DATA_DIR / "creditbaa.csv"  # Baa spread (credit.csv is a different series)
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
@@ -64,6 +65,7 @@ MARKET_BOOTSTRAP_PERIOD = "max"
 MARKET_DAILY_PERIOD = "5y"
 
 SECTOR_TOP_N = 5
+EARNINGS_INDUSTRIES = 12      # industries shown, the checklist uses the first SECTOR_TOP_N
 SECTOR_GROWTH_QUORUM = 3      # how many of those need expected growth
 SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # share of the industry's weight that needs an estimate
 SECTOR_MAX_CACHE_AGE_HOURS = 96
