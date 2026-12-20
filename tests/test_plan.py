@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import plan
+from macro_portfolio_dashboard.portfolio import plan
 
 PRICES = {"VUAA": 143., "VWCG": 60., "AVWS": 25.}   # VUAA in dollars, the others in euros
 MIX = {"VUAA": .6, "VWCG": .2, "AVWS": .2}

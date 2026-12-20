@@ -5,9 +5,9 @@ from unittest.mock import Mock, patch
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import quotes
-from buysignal.portfolio.instruments import resolve
-from buysignal.portfolio.store import PortfolioStore
+from macro_portfolio_dashboard.portfolio import quotes
+from macro_portfolio_dashboard.portfolio.instruments import resolve
+from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 
 NOW = datetime(2026, 11, 5, 15, 30, tzinfo=timezone.utc)  # 16:30 Zagreb
 

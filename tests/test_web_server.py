@@ -5,7 +5,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from buysignal.web import auth, server
+from macro_portfolio_dashboard.web import auth, server
 from tests.test_web_auth import KEY, OWNER, signed
 
 PREFIX = "/k3y"
@@ -25,7 +25,7 @@ class FakeApi:
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    (tmp_path / "index.html").write_text("<!doctype html><title>BuySignal</title>")
+    (tmp_path / "index.html").write_text("<!doctype html><title>Readings</title>")
     (tmp_path / "secret.py").write_text("x")
     httpd = server._Server(("127.0.0.1", 0), server.make_handler(FakeApi(), server.Settings(KEY, OWNER, PREFIX), tmp_path))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -45,7 +45,7 @@ def test_only_the_prefix_serves_and_only_known_files(site):
     assert call("GET", "/")[0] == 404 and call("GET", "/api/series")[0] == 404
     assert call("GET", PREFIX)[2]["Location"] == PREFIX + "/"
     status, body, headers = call("GET", PREFIX + "/")
-    assert status == 200 and b"BuySignal" in body and "frame-ancestors" in headers["Content-Security-Policy"]
+    assert status == 200 and b"Readings" in body and "frame-ancestors" in headers["Content-Security-Policy"]
     assert headers["Server"] == "-"
     assert call("GET", PREFIX + "/static/secret.py")[0] == 404
     assert call("GET", PREFIX + "/static/../index.html")[0] == 404

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import requests
 
-from buysignal.broker import flex
+from macro_portfolio_dashboard.broker import flex
 
 STATEMENT = (Path(__file__).parent / "fixtures" / "flex_statement.xml").read_bytes()
 TOKEN = "123456789012345678901234"

@@ -4,9 +4,9 @@ import json
 from datetime import datetime, timezone
 
 
-from buysignal.analysis import checklist_log
-from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import assess
+from macro_portfolio_dashboard.analysis import checklist_log
+from macro_portfolio_dashboard.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.readings import assess
 
 NOW = datetime(2026, 11, 16, 21, 5, tzinfo=timezone.utc)
 

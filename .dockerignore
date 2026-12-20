@@ -13,3 +13,5 @@ __pycache__/
 CLAUDE.md
 data-server/
 .impeccable/
+docs/
+*.md

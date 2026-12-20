@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import sellplan, tax
+from macro_portfolio_dashboard.portfolio import sellplan, tax
 
 TODAY = date(2026, 12, 15)
 

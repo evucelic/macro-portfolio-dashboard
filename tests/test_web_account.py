@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import instruments, plan
-from buysignal.portfolio.store import PortfolioStore
-from buysignal.web import account as web_account, watch
+from macro_portfolio_dashboard.portfolio import instruments, plan
+from macro_portfolio_dashboard.portfolio.store import PortfolioStore
+from macro_portfolio_dashboard.web import account as web_account, watch
 from tests.accounts import STATEMENT
 
 NOW = datetime(2026, 11, 18, 7, tzinfo=timezone.utc)

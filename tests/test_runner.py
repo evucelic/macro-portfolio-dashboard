@@ -11,8 +11,8 @@ from unittest.mock import patch
 import pytest
 from zoneinfo import ZoneInfo
 
-from buysignal.schedule import runner
-from buysignal.schedule.journal import RefreshJournal
+from macro_portfolio_dashboard.schedule import runner
+from macro_portfolio_dashboard.schedule.journal import RefreshJournal
 
 ET = ZoneInfo("America/New_York")
 
@@ -20,8 +20,8 @@ ET = ZoneInfo("America/New_York")
 
 
 def _fake_result(vix_passes):
-    from buysignal.signals.base import SubSignal
-    from buysignal.signals.buy_signal import assess
+    from macro_portfolio_dashboard.signals.base import SubSignal
+    from macro_portfolio_dashboard.signals.readings import assess
 
     subs = [SubSignal("vix", 20.0, "none", "x", passes=vix_passes)]
     return assess(subs)
@@ -29,7 +29,7 @@ def _fake_result(vix_passes):
 
 def test_tick_returns_none_and_skips_compute_when_closed():
     dt = datetime(2026, 7, 25, 12, 0, tzinfo=ET)
-    with patch("buysignal.schedule.runner.compute_signal") as mock_compute:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal") as mock_compute:
         result = runner.tick(dt)
     assert result is None
     mock_compute.assert_not_called()
@@ -37,9 +37,9 @@ def test_tick_returns_none_and_skips_compute_when_closed():
 
 def test_tick_always_refreshes_in_pre_market():
     dt = datetime(2026, 7, 24, 5, 0, tzinfo=ET)
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
@@ -47,12 +47,12 @@ def test_tick_always_refreshes_in_pre_market():
 def test_tick_refreshes_in_pre_market_even_when_the_vix_subsignal_is_missing():
     """A missing VIX sub-signal still lets pre-market refresh the macro caches."""
     dt = datetime(2026, 7, 24, 5, 0, tzinfo=ET)
-    from buysignal.signals.buy_signal import assess
+    from macro_portfolio_dashboard.signals.readings import assess
 
     vixless = assess([])
-    with patch("buysignal.schedule.runner.compute_signal", return_value=vixless), patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=vixless), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
@@ -60,9 +60,9 @@ def test_tick_refreshes_in_pre_market_even_when_the_vix_subsignal_is_missing():
 def test_tick_reports_a_refresh_failure_instead_of_discarding_it(caplog):
     dt = datetime(2026, 7, 24, 5, 0, tzinfo=ET)
     with caplog.at_level(logging.INFO), patch(
-        "buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)
-    ), patch("buysignal.schedule.runner._any_due", return_value=False), patch(
-        "buysignal.schedule.runner.refresh_macro", return_value=[("fed_rate", "SessionNotCreated")]
+        "macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)
+    ), patch("macro_portfolio_dashboard.schedule.runner._any_due", return_value=False), patch(
+        "macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[("fed_rate", "SessionNotCreated")]
     ):
         runner.tick(dt)
     assert "fed_rate" in caplog.text
@@ -71,27 +71,27 @@ def test_tick_reports_a_refresh_failure_instead_of_discarding_it(caplog):
 
 def test_tick_always_refreshes_in_after_hours():
     dt = datetime(2026, 7, 24, 17, 0, tzinfo=ET)
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
 
 def test_tick_regular_refreshes_only_if_vix_passes():
     dt = datetime(2026, 7, 24, 12, 0, tzinfo=ET)
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=True)), patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=True)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
 
 def test_tick_regular_no_refresh_when_vix_not_passing_and_nothing_is_due():
     dt = datetime(2026, 7, 24, 12, 0, tzinfo=ET)
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro") as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro") as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_not_called()
 
@@ -102,9 +102,9 @@ def test_tick_regular_refreshes_whatever_the_journal_says_is_due_even_if_vix_not
     collector whose retry backoff has just elapsed.
     """
     dt = datetime(2026, 7, 24, 12, 0, tzinfo=ET)
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
-        "buysignal.schedule.runner._any_due", return_value=True
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=True
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
@@ -134,11 +134,11 @@ NOW = datetime(2026, 7, 24, 5, 0, tzinfo=ET)
 
 @pytest.fixture
 def journal(tmp_path):
-    return RefreshJournal(tmp_path / "buysignal.schedule.journal.json")
+    return RefreshJournal(tmp_path / "refresh_journal.json")
 
 
 def _refresh(collectors, journal, force=False, now=NOW):
-    with patch("buysignal.schedule.runner._macro_collectors", return_value=collectors):
+    with patch("macro_portfolio_dashboard.schedule.runner._macro_collectors", return_value=collectors):
         failed = runner.refresh_macro(force=force, journal=journal, now=now)
     return [c.name for c in collectors if c.refreshed], failed
 
@@ -165,7 +165,7 @@ def test_refresh_macro_force_refreshes_collectors_that_are_not_due(journal):
 def test_refresh_macro_can_be_narrowed_to_named_collectors(journal):
     collectors = [_FakeCollector("fed_rate"), _FakeCollector("valuations")]
 
-    with patch("buysignal.schedule.runner._macro_collectors", return_value=collectors):
+    with patch("macro_portfolio_dashboard.schedule.runner._macro_collectors", return_value=collectors):
         runner.refresh_macro(journal=journal, now=NOW, only=("valuations",))
 
     assert [c.name for c in collectors if c.refreshed] == ["valuations"]
@@ -253,7 +253,7 @@ def test_run_forever_survives_a_failing_tick():
             raise KeyboardInterrupt  # simulate Ctrl+C to end the loop deterministically
         raise RuntimeError("boom")
 
-    with patch("buysignal.schedule.runner.tick", side_effect=fake_tick), patch("buysignal.schedule.runner.sleep"):
+    with patch("macro_portfolio_dashboard.schedule.runner.tick", side_effect=fake_tick), patch("macro_portfolio_dashboard.schedule.runner.sleep"):
         runner.run_forever(interval_sec=0)
     assert len(calls) == 2
 
@@ -270,14 +270,14 @@ def test_run_forever_survives_a_failing_on_tick_callback():
     def bad_callback(result, error):
         raise ValueError("callback boom")
 
-    with patch("buysignal.schedule.runner.tick", side_effect=fake_tick), patch("buysignal.schedule.runner.sleep"):
+    with patch("macro_portfolio_dashboard.schedule.runner.tick", side_effect=fake_tick), patch("macro_portfolio_dashboard.schedule.runner.sleep"):
         runner.run_forever(interval_sec=0, on_tick=bad_callback)
     assert len(tick_calls) == 2
 
 
 def test_run_forever_keyboard_interrupt_from_sleep_stops_cleanly(caplog):
-    with caplog.at_level(logging.INFO), patch("buysignal.schedule.runner.tick", return_value=None), patch(
-        "buysignal.schedule.runner.sleep", side_effect=KeyboardInterrupt
+    with caplog.at_level(logging.INFO), patch("macro_portfolio_dashboard.schedule.runner.tick", return_value=None), patch(
+        "macro_portfolio_dashboard.schedule.runner.sleep", side_effect=KeyboardInterrupt
     ):
         runner.run_forever(interval_sec=0)
     assert "Runner stopped." in caplog.text
@@ -289,9 +289,9 @@ def test_run_forever_keyboard_interrupt_from_sleep_stops_cleanly(caplog):
 def test_tick_runs_when_closed_but_vix_window_active():
     dt = datetime(2026, 7, 24, 3, 0, tzinfo=ET)  # 3am ET = 2am CT: NYSE closed, VIX active
     assert runner.market_session(dt) == runner.CLOSED
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)) as mock_compute, patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro") as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)) as mock_compute, patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro") as mock_refresh:
         result = runner.tick(dt)
     assert result is not None
     mock_compute.assert_called_once()
@@ -301,7 +301,7 @@ def test_tick_runs_when_closed_but_vix_window_active():
 def test_tick_idle_when_closed_and_vix_window_inactive():
     dt = datetime(2026, 7, 24, 21, 0, tzinfo=ET)  # 9pm ET = 8pm CT: both NYSE closed and VIX quiet
     assert runner.market_session(dt) == runner.CLOSED
-    with patch("buysignal.schedule.runner.compute_signal") as mock_compute:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal") as mock_compute:
         result = runner.tick(dt)
     assert result is None
     mock_compute.assert_not_called()
@@ -309,18 +309,18 @@ def test_tick_idle_when_closed_and_vix_window_inactive():
 
 def test_tick_refreshes_during_closed_vix_window_if_vix_passes():
     dt = datetime(2026, 7, 24, 3, 0, tzinfo=ET)  # 3am ET = 2am CT: NYSE closed, VIX active
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=True)), patch(
-        "buysignal.schedule.runner._any_due", return_value=False
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=True)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=False
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
 
 def test_tick_refreshes_during_closed_vix_window_when_a_collector_is_due():
     dt = datetime(2026, 7, 24, 3, 0, tzinfo=ET)  # 3am ET = 2am CT: NYSE closed, VIX active
-    with patch("buysignal.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
-        "buysignal.schedule.runner._any_due", return_value=True
-    ), patch("buysignal.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
+    with patch("macro_portfolio_dashboard.schedule.runner.compute_signal", return_value=_fake_result(vix_passes=False)), patch(
+        "macro_portfolio_dashboard.schedule.runner._any_due", return_value=True
+    ), patch("macro_portfolio_dashboard.schedule.runner.refresh_macro", return_value=[]) as mock_refresh:
         runner.tick(dt)
     mock_refresh.assert_called_once()
 
@@ -347,7 +347,7 @@ def test_run_forever_sleeps_until_next_hour_boundary(monkeypatch):
         calls.append(sec)
         raise KeyboardInterrupt
 
-    with patch("buysignal.schedule.runner.tick", return_value=None), patch("buysignal.schedule.runner.sleep", side_effect=fake_sleep):
+    with patch("macro_portfolio_dashboard.schedule.runner.tick", return_value=None), patch("macro_portfolio_dashboard.schedule.runner.sleep", side_effect=fake_sleep):
         runner.run_forever(interval_sec=3600)
     assert calls == [3600 - (1_700_003_600.0 % 3600)]
 
@@ -357,7 +357,7 @@ def test_any_due_survives_a_domain_rule_that_raises():
     exploding = _FakeCollector("margin_debt")
     exploding.demands_refresh = lambda: 1 / 0
 
-    with patch("buysignal.schedule.runner._macro_collectors", return_value=[exploding]):
+    with patch("macro_portfolio_dashboard.schedule.runner._macro_collectors", return_value=[exploding]):
         assert runner._any_due(NOW) is True
 
 

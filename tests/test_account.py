@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from buysignal.broker import flex, sync
-from buysignal.portfolio import instruments
-from buysignal.portfolio.store import PortfolioStore
+from macro_portfolio_dashboard.broker import flex, sync
+from macro_portfolio_dashboard.portfolio import instruments
+from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 
 STATEMENT = flex.parse((Path(__file__).parent / "fixtures" / "flex_statement.xml").read_bytes())
 NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
@@ -113,7 +113,7 @@ def test_ibkr_is_read_again_until_the_statement_covers_the_last_weekday(store):
 
 
 def test_the_sync_exists_only_once_ibkr_is_configured(monkeypatch):
-    from buysignal.schedule import runner
+    from macro_portfolio_dashboard.schedule import runner
     monkeypatch.delenv("IBKR_FLEX_TOKEN", raising=False)
     assert "ibkr" not in {c.name for c in runner._macro_collectors()}
 
@@ -187,7 +187,7 @@ def test_an_account_stored_before_the_history_read_existed_still_reads_older_yea
 
 
 def test_holdings_and_cash_that_miss_ibkrs_total_are_flagged(store):
-    from buysignal.portfolio import account as acct
+    from macro_portfolio_dashboard.portfolio import account as acct
     from tests.accounts import make_account
     store.save_statement(STATEMENT, NOW)
     account = make_account(store)

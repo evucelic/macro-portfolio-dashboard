@@ -11,7 +11,7 @@ import resource
 from tempfile import TemporaryDirectory
 import time
 
-from buysignal.collectors import credit, entry, fed_rate, margin_debt, sectors, vix_history
+from macro_portfolio_dashboard.collectors import credit, entry, fed_rate, margin_debt, sectors, vix_history
 
 
 def main():
@@ -21,7 +21,7 @@ def main():
     args = parser.parse_args()
     result = {}
     started = time.perf_counter()
-    with TemporaryDirectory(prefix='buysignal-source-check-') as directory:
+    with TemporaryDirectory(prefix='source-check-') as directory:
         root = Path(directory)
         if not entry.refresh_entry_history(root/'prices.csv'):
             raise RuntimeError('Adjusted price download failed')
@@ -43,7 +43,7 @@ def main():
                 raise RuntimeError(error)
             result['industries'] = sectors.sector_performance(root/'industries.csv')[['industry', 'estimate_coverage', 'covered_companies']].to_dict(orient='records')
         if args.browser:
-            from buysignal.collectors import chrome
+            from macro_portfolio_dashboard.collectors import chrome
             chrome.CHROMEDRIVER_LOG = root/'chrome.log'
             snapshot = fed_rate._validate_snapshot(fed_rate._fetch_meeting_probabilities(fed_rate._today()), fed_rate._today())
             result['fedwatch'] = {'rows': len(snapshot), 'reference_lower_bps': int(snapshot.reference_lower_bps.iloc[0]), 'reference_upper_bps': int(snapshot.reference_upper_bps.iloc[0])}

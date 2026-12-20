@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.collectors import vix_history
-from buysignal.signals import vix_signal
+from macro_portfolio_dashboard.collectors import vix_history
+from macro_portfolio_dashboard.signals import vix_signal
 
 
 def closes(values, end="2026-10-30"):

@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 import pandas as pd
 import pytest
 
-from buysignal.portfolio.store import PortfolioStore
-from buysignal.web import watch
+from macro_portfolio_dashboard.portfolio.store import PortfolioStore
+from macro_portfolio_dashboard.web import watch
 
 
 def test_refresh_fetches_stale_symbols_and_their_currency(tmp_path, monkeypatch):

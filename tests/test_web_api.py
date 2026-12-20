@@ -6,11 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import goals as goal_rules, instruments
-from buysignal.portfolio.store import PortfolioStore
-from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import assess
-from buysignal.web import api as web_api, watch
+from macro_portfolio_dashboard.portfolio import goals as goal_rules, instruments
+from macro_portfolio_dashboard.portfolio.store import PortfolioStore
+from macro_portfolio_dashboard.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.readings import assess
+from macro_portfolio_dashboard.web import api as web_api, watch
 from tests.accounts import STATEMENT, make_account
 
 TODAY = date(2026, 11, 18)

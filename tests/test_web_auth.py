@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from buysignal.web import auth
+from macro_portfolio_dashboard.web import auth
 
 TOKEN = "123456:TEST-not-a-real-token"
 KEY = auth.webapp_key(TOKEN)

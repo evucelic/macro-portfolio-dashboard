@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from buysignal.portfolio import goals
+from macro_portfolio_dashboard.portfolio import goals
 
 TODAY = date(2026, 12, 16)
 
@@ -52,7 +52,7 @@ def test_the_earliest_sale_claims_first_whatever_the_order_given():
 
 
 def test_the_store_keeps_goals_in_claim_order(tmp_path):
-    from buysignal.portfolio.store import PortfolioStore
+    from macro_portfolio_dashboard.portfolio.store import PortfolioStore
     store = PortfolioStore(tmp_path / "p.sqlite3")
     store.save_goal(goals.parse("Car 10000 by 2027-06 hard", TODAY))
     store.save_goal(goals.parse("Trip 3000 summer 2027", TODAY))

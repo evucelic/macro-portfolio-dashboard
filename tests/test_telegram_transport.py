@@ -3,7 +3,7 @@
 import pytest
 import requests
 
-from buysignal.telegram_bot import transport
+from macro_portfolio_dashboard.telegram_bot import transport
 
 
 @pytest.fixture(autouse=True)

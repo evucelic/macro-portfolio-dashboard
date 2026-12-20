@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.collectors import credit
-from buysignal.config import CREDIT_STRESS_MIN_OBS, CREDIT_STRESS_WINDOW
-from buysignal.signals import credit_signal
+from macro_portfolio_dashboard.collectors import credit
+from macro_portfolio_dashboard.config import CREDIT_STRESS_MIN_OBS, CREDIT_STRESS_WINDOW
+from macro_portfolio_dashboard.signals import credit_signal
 
 
 def observations(values):

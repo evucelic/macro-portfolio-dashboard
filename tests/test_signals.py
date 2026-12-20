@@ -5,10 +5,10 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from buysignal.signals import margin_signal, market_signal, rate_signal, sector_signal, vix_signal, yield_curve_signal
-from buysignal.config import MARKET_DIP_THRESHOLD, YIELD_CURVE_BUCKET_DAYS
-from buysignal.signals.base import NONE, SOFT, STRONG, SubSignal
-from buysignal.signals.buy_signal import SIGNAL_LOCK, assess, compute_signal
+from macro_portfolio_dashboard.signals import margin_signal, market_signal, rate_signal, sector_signal, vix_signal, yield_curve_signal
+from macro_portfolio_dashboard.config import MARKET_DIP_THRESHOLD, YIELD_CURVE_BUCKET_DAYS
+from macro_portfolio_dashboard.signals.base import NONE, SOFT, STRONG, SubSignal
+from macro_portfolio_dashboard.signals.readings import SIGNAL_LOCK, assess, compute_signal
 
 # vix_signal
 
@@ -17,15 +17,15 @@ _LIVE_VIX = 31.0
 
 
 def _vix(vix, change=None):
-    with patch("buysignal.signals.vix_signal.vix_change_pct", return_value=change):
+    with patch("macro_portfolio_dashboard.signals.vix_signal.vix_change_pct", return_value=change):
         return vix_signal.score(vix=vix)
 
 
 def _vix_sources(monkeypatch, cached=_CACHED_VIX, live=_LIVE_VIX):
-    monkeypatch.setattr("buysignal.signals.vix_signal._vix_session_is_current", lambda *args: True)
-    monkeypatch.setattr("buysignal.signals.vix_signal.load_latest_cached_vix", lambda: cached)
-    monkeypatch.setattr("buysignal.signals.vix_signal.get_latest_vix", lambda: live)
-    monkeypatch.setattr("buysignal.signals.vix_signal.vix_change_pct", lambda: None)
+    monkeypatch.setattr("macro_portfolio_dashboard.signals.vix_signal._vix_session_is_current", lambda *args: True)
+    monkeypatch.setattr("macro_portfolio_dashboard.signals.vix_signal.load_latest_cached_vix", lambda: cached)
+    monkeypatch.setattr("macro_portfolio_dashboard.signals.vix_signal.get_latest_vix", lambda: live)
+    monkeypatch.setattr("macro_portfolio_dashboard.signals.vix_signal.vix_change_pct", lambda: None)
 
 
 @pytest.mark.parametrize("level, state, passes", [
@@ -95,7 +95,7 @@ def _fedwatch(*, ease, no_change, hike):
 
 
 def _rate(expectations):
-    with patch("buysignal.signals.rate_signal.latest_fedwatch", return_value=expectations):
+    with patch("macro_portfolio_dashboard.signals.rate_signal.latest_fedwatch", return_value=expectations):
         return rate_signal.score(asof=pd.Timestamp("2026-07-01"))
 
 
@@ -141,8 +141,8 @@ def _margin_history(balances):
 
 
 def _margin(balances, freshness=("fresh", "ok")):
-    with patch("buysignal.signals.margin_signal.margin_history", return_value=_margin_history(balances)), patch(
-        "buysignal.signals.margin_signal.data_freshness", return_value=freshness
+    with patch("macro_portfolio_dashboard.signals.margin_signal.margin_history", return_value=_margin_history(balances)), patch(
+        "macro_portfolio_dashboard.signals.margin_signal.data_freshness", return_value=freshness
     ):
         return margin_signal.score()
 
@@ -158,7 +158,7 @@ def test_margin_passes_when_debt_fell_over_the_last_month(balances, passes):
 
 
 def test_margin_a_decrease_followed_by_an_increase_is_not_deleveraging(monkeypatch):
-    monkeypatch.setattr("buysignal.signals.margin_signal.MARGIN_DELEVERAGE_MONTHS", 2)
+    monkeypatch.setattr("macro_portfolio_dashboard.signals.margin_signal.MARGIN_DELEVERAGE_MONTHS", 2)
 
     assert _margin([1000, 900, 950]).passes is False
 
@@ -169,7 +169,7 @@ def _market(drawdown):
     values = [100.] * 219 + [100 * (1 + drawdown)]
     history = pd.DataFrame({name: values for name in ("SPY", "NASDAQ", "DOW")},
                            index=pd.bdate_range("2025-01-01", periods=len(values)))
-    with patch("buysignal.signals.market_signal.get_entry_history", return_value=history):
+    with patch("macro_portfolio_dashboard.signals.market_signal.get_entry_history", return_value=history):
         return market_signal.score()
 
 
@@ -183,7 +183,7 @@ def test_a_dip_is_5_percent_or_more_below_the_3_month_high(drawdown, passes):
 def test_market_score_preserves_allow_refresh_flag():
     history = pd.DataFrame({name: [100.] * 220 for name in ("SPY", "NASDAQ", "DOW")},
                            index=pd.bdate_range("2025-01-01", periods=220))
-    with patch("buysignal.signals.market_signal.get_entry_history", return_value=history) as get:
+    with patch("macro_portfolio_dashboard.signals.market_signal.get_entry_history", return_value=history) as get:
         market_signal.score(allow_refresh=False)
     get.assert_called_once_with(allow_refresh=False)
 
@@ -210,28 +210,28 @@ def _sector_df(growths):
 
 
 def test_sector_passes_at_quorum():
-    with patch("buysignal.signals.sector_signal.sector_performance", return_value=_sector_df([0.1, 0.1, 0.1, -0.1, -0.1])):
+    with patch("macro_portfolio_dashboard.signals.sector_signal.sector_performance", return_value=_sector_df([0.1, 0.1, 0.1, -0.1, -0.1])):
         s = sector_signal.score()
         assert s.passes is True
         assert s.state == "growing"
 
 
 def test_sector_fails_below_quorum():
-    with patch("buysignal.signals.sector_signal.sector_performance", return_value=_sector_df([0.1, 0.1, -0.1, -0.1, -0.1])):
+    with patch("macro_portfolio_dashboard.signals.sector_signal.sector_performance", return_value=_sector_df([0.1, 0.1, -0.1, -0.1, -0.1])):
         s = sector_signal.score()
         assert s.passes is False
         assert s.state == "flat"
 
 
 def test_sector_extreme_none_growing():
-    with patch("buysignal.signals.sector_signal.sector_performance", return_value=_sector_df([-0.1] * 5)):
+    with patch("macro_portfolio_dashboard.signals.sector_signal.sector_performance", return_value=_sector_df([-0.1] * 5)):
         s = sector_signal.score()
         assert s.passes is False
         assert s.score == 0.0
 
 
 def test_sector_extreme_all_growing():
-    with patch("buysignal.signals.sector_signal.sector_performance", return_value=_sector_df([0.1] * 5)):
+    with patch("macro_portfolio_dashboard.signals.sector_signal.sector_performance", return_value=_sector_df([0.1] * 5)):
         s = sector_signal.score()
         assert s.passes is True
         assert s.score == 1.0
@@ -291,7 +291,7 @@ def _spread_df(spreads, policy=None, start="2026-01-01"):
 
 def _curve(spreads, policy=None):
     with patch(
-        "buysignal.signals.yield_curve_signal.yield_curve_history", return_value=_spread_df(spreads, policy)
+        "macro_portfolio_dashboard.signals.yield_curve_signal.yield_curve_history", return_value=_spread_df(spreads, policy)
     ):
         return yield_curve_signal.score()
 
@@ -343,7 +343,7 @@ def test_policy_spread_gap_breaks_the_run_instead_of_collapsing():
     stale = history["date"] >= pd.Timestamp("2026-01-01") + pd.Timedelta(days=42)
     history.loc[stale, "policy_spread"] = float("nan")
 
-    with patch("buysignal.signals.yield_curve_signal.yield_curve_history", return_value=history):
+    with patch("macro_portfolio_dashboard.signals.yield_curve_signal.yield_curve_history", return_value=history):
         s = yield_curve_signal.score()
 
     assert s.metrics["cuts_priced"] is None
@@ -364,7 +364,7 @@ def test_policy_spread_does_not_change_the_curve_state():
     assert _curve([0.5, 0.5, 0.5], policy=[-2.0, -2.0, -2.0]).state == "flat"
 
 
-# buy_signal
+# readings
 
 
 REQUIRED = ("vix", "fed_rate", "margin_debt", "market_dip", "sector")
@@ -460,7 +460,7 @@ def _compute(monkeypatch, allow_refresh=True, **overrides):
     outcomes.update(overrides)
 
     for module, outcome in outcomes.items():
-        monkeypatch.setattr(f"buysignal.signals.buy_signal.{module}.score", _scoring(outcome))
+        monkeypatch.setattr(f"macro_portfolio_dashboard.signals.readings.{module}.score", _scoring(outcome))
     return compute_signal(allow_refresh=allow_refresh)
 
 

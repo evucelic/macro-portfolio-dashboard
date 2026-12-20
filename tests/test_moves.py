@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from buysignal.analysis import moves
+from macro_portfolio_dashboard.analysis import moves
 
 
 def series(returns):

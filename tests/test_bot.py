@@ -1,8 +1,8 @@
-"""Tests for buysignal/__main__.py, the entrypoint."""
+"""Tests for macro_portfolio_dashboard/__main__.py, the entrypoint."""
 
 import pytest
 
-from buysignal import __main__ as entrypoint
+from macro_portfolio_dashboard import __main__ as entrypoint
 
 
 def test_handle_shutdown_signal_raises_keyboard_interrupt():

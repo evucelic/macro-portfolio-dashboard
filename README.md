@@ -1,72 +1,73 @@
-# BuySignal
+# macro-portfolio-dashboard
 
-A personal tool for one long-term ETF investor: market readings, a read-only view of an Interactive Brokers account, and the context for deciding when to invest new cash. It never places orders.
+My personal project for keeping an eye on my long-term ETF account without opening the broker app every day. It pulls the macro stuff I actually care about (VIX, Fed odds, margin debt, how far the S&P is off its high, earnings forecasts) and puts it next to my Interactive Brokers account, in a Telegram Mini App. A small bot sends me a short daily close and pings me when something's worth a look.
 
-Two parts share one data folder:
+It's read-only: it never trades. It just helps me decide when to put new cash in.
 
-| Part | |
-|---|---|
-| Bot (`python -m buysignal`) | collects the readings and prices on a schedule, sends a few data-only messages, takes no commands |
-| Dashboard (`python -m buysignal.web`) | Telegram Mini App, opened from the chat's menu button; reads the bot's caches, never fetches |
+<p>
+  <img src="docs/home.png" width="260" alt="Home tab">
+  <img src="docs/crosshair.gif" width="260" alt="Dragging the crosshair across the VIX chart">
+  <img src="docs/returns.png" width="260" alt="Returns heat table">
+</p>
 
-Both serve one Telegram account (`TELEGRAM_CHAT_ID`). Nothing either does is visible to anyone else.
+*Screenshots use made-up data.*
 
-## Messages
+## What the bot sends me
 
-| Message | When | Sound |
-|---|---|---|
-| Daily close: value, € and % change, week, YTD; S&P 500, Euro Stoxx 50, VIX; events | trading days 22:30 local | only when an event is new |
-| Past the line / Back inside: VIX ≥ 22, SPY ≥ 5% under its 63-session high; VIX ≥ 30 once a day | once the change has held 2 h | yes |
-| Week review (Week, MTD, YTD) and month review (Month, YTD, 1Y): today's holdings beside the indices | Sunday and the 1st, 20:00 | yes |
-| Refresh failures, runner start and stop | as they happen | no |
+The bot doesn't take commands. It only sends messages, and each one has a button that opens the right tab.
 
-Events, each announced once while it holds: cash on the account worth a share, with the whole-share plan · a held fund's day at |z| ≥ 2 within 3 days, with its headline · a lot turning tax-free within 7 days · a funded goal whose bad case falls short · a goal's sale within 30 days. Every message has a button to the dashboard tab it concerns.
+- **Daily close** at 22:30 on trading days: account value and day change, week and YTD, plus the S&P 500, Euro Stoxx 50 and VIX. It's silent unless something new happened.
+- **Pushes** when VIX crosses 22 or the S&P drops 5% below its 3-month high, and only once it's held for 2 hours. VIX ≥ 30 pings at most once a day.
+- **Reviews** on Sunday (the week) and on the 1st (the month): my current mix next to the indices.
+- **Events**, each said once:
+  - cash on the account that's enough for a share, with the whole-share plan;
+  - a fund I hold having an unusual day, with the headline;
+  - a lot turning tax-free soon;
+  - a goal that falls short in the bad case;
+  - a goal's sale coming up.
 
-## Dashboard
+## The dashboard
 
-| Tab | |
-|---|---|
-| Home | account value, day, week, YTD; buy plan in whole shares for the cash on the account (or the usual deposit) against the target mix; goals; tax; unusual days of held funds; headlines |
-| Markets | each reading with its own history (VIX, Fed meeting odds and the 6-month path, margin debt, S&P 500 drawdown, industry EPS forecasts and revisions, credit spread, 10y−3m curve); S&P 500 with headlines on the sessions they reached; EUR crosses; returns of held funds, indices, sectors, commodities and bonds over 1D–1Y, ranked or as a heat table |
-| Portfolio | value vs paid in; each fund in its own currency; your buys and sales replayed into other funds (same euros, same days); mix vs target, editable; rebalance or pay tax; gains turning tax-free by month; trades |
-| Goals | claims on the money in order, funded earliest sale first; cash first, then shares; sale plan and tax on the sell day; outlook cone from every past window of the same length |
+<img src="docs/portfolio.png" width="260" align="right" alt="Portfolio tab">
 
-Charts follow the finger with a crosshair; amounts are in each market's own currency except Portfolio and the euro section.
+- **Home**: value, plan for the cash I have, goals, tax, headlines.
+- **Markets**: every reading against its own history; the S&P with headlines pinned to the days they hit; returns of my funds, indices, sectors, commodities and bonds as a ranked list or a heat table.
+- **Portfolio**:
+  - each fund in its own currency;
+  - "what if I'd bought X instead" with the same euros on the same days;
+  - mix vs target, which I can edit;
+  - tax lots and trades.
+- **Goals**: what the money is for, funded earliest-sale first, with a bad-case cone from past returns.
 
-## Data
+Charts follow your finger. Tax follows Croatian rules: 12% on gains, FIFO, tax-free after two years.
 
-| Source | Feeds |
-|---|---|
-| Yahoo Finance | VIX, indices, held and compared funds, industry and company EPS estimates |
-| CME FedWatch (headless Chrome) | meeting probabilities |
-| FINRA | monthly margin debt |
-| FRED | Baa spread (BAA10Y), 10y−3m (T10Y3M), 2y − fed funds |
-| ECB | euro reference rates |
-| Central banks, agencies, market desks (RSS/Atom) | headlines, stored with first-seen time |
-| IBKR Flex Web Service | statement: positions, cash, trades, deposits, daily NAV |
+<br clear="right">
 
-Each NYSE session appends the readings and rule outcomes to `data/checklistlog.jsonl`: append-only, never backfilled, for later evaluation. Tax follows Croatian rules (NN 152/24): 12% on gains, FIFO, lots held two years exempt.
+## Where the data comes from
 
-## Security
+Yahoo Finance (prices, EPS estimates), CME FedWatch (scraped with headless Chrome), FINRA (margin debt), FRED (credit spread, yield curve), ECB (euro rates), a bunch of central bank and news RSS feeds, and IBKR's Flex Web Service for the account.
 
-| | |
-|---|---|
-| Bot | send-only: it reads no messages and registers no commands |
-| Dashboard access | Telegram launch data signed for this bot, user id = `TELEGRAM_CHAT_ID`, signed < 6 h ago (writes < 1 h) |
-| Key | the bot writes `data/web/webapp.key` (HMAC of the token, 0600); the web container never sees `.env` |
-| Exposure | the reverse proxy forwards only the dashboard's secret path |
-| Container | internal network (no internet), read-only root, no capabilities, uid 1000, 384 MB |
-| Server | fixed file set loaded at start, 8 KB JSON bodies, 8 parallel requests, 10 bad signatures per address → 10 min lockout |
-| IBKR | Flex token can only download a report and is locked to the server's IP |
-| CI | deploys only from pushes to `main`; no workflow runs on pull requests |
+Every NYSE session the readings get appended to `data/checklistlog.jsonl`. That file is never backfilled, so later I can check whether any of this actually helped.
 
-## Running
+## Locked down
+
+It's just for me, so:
+
+- **Bot**: send-only. It ignores incoming messages and has no commands.
+- **Dashboard access**: only opens with Telegram launch data signed for this bot, for my user id, from the last 6 h (1 h for edits). Repeated bad signatures get locked out.
+- **Network**: the proxy forwards only a secret path; everything else is dropped. The web container is on an internal network with no internet, a read-only filesystem and no capabilities, and never sees `.env`.
+- **IBKR**: the Flex token can only download a report, and it's IP-locked to the server.
+- **CI**: deploys only on pushes to `main`. Nothing runs on PRs.
+
+## Running it
 
 ```sh
+docker compose up -d                       # bot + dashboard, settings in .env (see .env.example)
 .venv/bin/pytest -q
-docker compose up -d                       # bot and web; settings in .env (see .env.example)
 docker compose run --rm --no-deps bot python -m scripts.check_ibkr
 docker compose run --rm --no-deps bot python -m scripts.check_sources [--browser] [--earnings]
 ```
 
-`data/` holds the caches, `portfolio.sqlite3` and the checklist log; it is excluded from Git and the image.
+Pushing to `main` builds the image and deploys it to my server. `data/` (caches, `portfolio.sqlite3`, the checklist log) stays out of Git and the image.
+
+Right now it's wired for my own account. Making it easy for someone else to set up is a later thing.

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from buysignal.collectors import headlines as h
+from macro_portfolio_dashboard.collectors import headlines as h
 
 F = Path(__file__).parent / "fixtures" / "headlines"
 NOW = datetime(2026, 12, 16, 8, tzinfo=timezone.utc)

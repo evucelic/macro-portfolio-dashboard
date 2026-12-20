@@ -2,9 +2,9 @@
 import pandas as pd
 import pytest
 
-from buysignal.collectors import ecb
-from buysignal.portfolio import quotes
-from buysignal.portfolio.store import PortfolioStore
+from macro_portfolio_dashboard.collectors import ecb
+from macro_portfolio_dashboard.portfolio import quotes
+from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 
 REPLY = "KEY,FREQ,TIME_PERIOD,OBS_VALUE\nEXR.D.USD.EUR.SP00.A,D,2026-12-14,1.0754\nEXR.D.USD.EUR.SP00.A,D,2026-12-15,1.0733\n"
 

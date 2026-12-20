@@ -3,9 +3,9 @@ from datetime import date
 
 import pytest
 
-from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import assess
-from buysignal.telegram_bot.pushes import Seen, decide
+from macro_portfolio_dashboard.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.readings import assess
+from macro_portfolio_dashboard.telegram_bot.pushes import Seen, decide
 
 TODAY = date(2026, 11, 16)
 

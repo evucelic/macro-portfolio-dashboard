@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.collectors import entry
-from buysignal.signals import market_signal
+from macro_portfolio_dashboard.collectors import entry
+from macro_portfolio_dashboard.signals import market_signal
 
 
 def prices(values):

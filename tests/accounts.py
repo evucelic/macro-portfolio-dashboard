@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from buysignal.broker import flex
-from buysignal.portfolio import account as acct, plan
+from macro_portfolio_dashboard.broker import flex
+from macro_portfolio_dashboard.portfolio import account as acct, plan
 
 STATEMENT = flex.parse((Path(__file__).parent / "fixtures" / "flex_statement.xml").read_bytes())
 

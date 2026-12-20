@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from buysignal import logs
+from macro_portfolio_dashboard import logs
 
 
 @pytest.fixture(autouse=True)
@@ -31,35 +31,35 @@ def _ours(root=None):
 
 
 def test_configure_installs_a_stream_and_a_file_handler(tmp_path):
-    logs.configure(tmp_path / "buysignal.log")
+    logs.configure(tmp_path / "macro-portfolio-dashboard.log")
 
     assert len(_ours()) == 2
 
 
 def test_configure_is_idempotent(tmp_path):
     """__main__.py calls it once, but a re-import or a second entrypoint must not double every line."""
-    logs.configure(tmp_path / "buysignal.log")
-    logs.configure(tmp_path / "buysignal.log")
+    logs.configure(tmp_path / "macro-portfolio-dashboard.log")
+    logs.configure(tmp_path / "macro-portfolio-dashboard.log")
 
     assert len(_ours()) == 2
 
 
 def test_configure_writes_records_to_the_configured_path(tmp_path):
-    path = tmp_path / "buysignal.log"
+    path = tmp_path / "macro-portfolio-dashboard.log"
     logs.configure(path)
 
-    logging.getLogger("buysignal.collectors.fed_rate").info("FedWatch cache updated")
+    logging.getLogger("macro_portfolio_dashboard.collectors.fed_rate").info("FedWatch cache updated")
 
     written = path.read_text()
     assert "FedWatch cache updated" in written
-    assert "buysignal.collectors.fed_rate" in written
+    assert "macro_portfolio_dashboard.collectors.fed_rate" in written
     assert "INFO" in written
 
 
 def test_configure_honours_the_log_level_env_var(tmp_path, monkeypatch):
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
-    logs.configure(tmp_path / "buysignal.log")
+    logs.configure(tmp_path / "macro-portfolio-dashboard.log")
 
     assert logging.getLogger().level == logging.DEBUG
 
@@ -67,7 +67,7 @@ def test_configure_honours_the_log_level_env_var(tmp_path, monkeypatch):
 def test_configure_defaults_to_info(tmp_path, monkeypatch):
     monkeypatch.delenv("LOG_LEVEL", raising=False)
 
-    logs.configure(tmp_path / "buysignal.log")
+    logs.configure(tmp_path / "macro-portfolio-dashboard.log")
 
     assert logging.getLogger().level == logging.INFO
 
@@ -76,7 +76,7 @@ def test_configure_quiets_the_noisy_libraries_even_at_debug(tmp_path, monkeypatc
     """LOG_LEVEL=DEBUG is for our own retry chatter, not a line per socket from urllib3."""
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
-    logs.configure(tmp_path / "buysignal.log")
+    logs.configure(tmp_path / "macro-portfolio-dashboard.log")
 
     assert logging.getLogger("urllib3").level == logging.WARNING
 
@@ -85,7 +85,7 @@ def test_configure_keeps_logging_to_stderr_when_the_file_cannot_be_opened(tmp_pa
     unwritable = tmp_path / "file.txt"
     unwritable.write_text("not a directory")
 
-    logs.configure(unwritable / "buysignal.log")
+    logs.configure(unwritable / "macro-portfolio-dashboard.log")
 
     assert len(_ours()) == 1
 
@@ -93,9 +93,9 @@ def test_configure_keeps_logging_to_stderr_when_the_file_cannot_be_opened(tmp_pa
 def test_log_lines_tracebacks_and_uncaught_thread_errors_are_redacted(tmp_path, monkeypatch):
     token = "123456789:AAFakeTelegramTokenForTestsOnly_abcdefg"
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", token)
-    path = tmp_path / "buysignal.log"
+    path = tmp_path / "macro-portfolio-dashboard.log"
     logs.configure(path)
-    log = logging.getLogger("buysignal.test")
+    log = logging.getLogger("macro_portfolio_dashboard.test")
     log.warning("GET https://api.telegram.org/bot%s/getUpdates failed", token)
     try:
         raise ValueError(f"bad url https://api.telegram.org/bot{token}/sendMessage")

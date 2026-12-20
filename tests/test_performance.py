@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import performance
+from macro_portfolio_dashboard.portfolio import performance
 
 DAYS = pd.bdate_range("2026-01-05", periods=5)
 

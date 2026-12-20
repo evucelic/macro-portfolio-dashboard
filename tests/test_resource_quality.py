@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.collectors import entry, margin_debt, sectors
-from buysignal.signals import sector_signal
+from macro_portfolio_dashboard.collectors import entry, margin_debt, sectors
+from macro_portfolio_dashboard.signals import sector_signal
 
 
 @pytest.fixture(autouse=True)
@@ -89,7 +89,7 @@ def test_insufficient_earnings_coverage_cannot_produce_a_green_quorum():
 
 
 def test_vix_cache_age_cannot_hide_a_stale_source_session(tmp_path):
-    from buysignal.collectors import vix
+    from macro_portfolio_dashboard.collectors import vix
     path = tmp_path/'vix.csv'
     pd.Series([24.], index=pd.DatetimeIndex(['2026-10-30T20:00Z']), name='Close').to_csv(path)
     with patch.object(vix, 'refresh_vix_cache', return_value=False) as refresh:
@@ -99,7 +99,7 @@ def test_vix_cache_age_cannot_hide_a_stale_source_session(tmp_path):
 
 
 def test_vix_valid_weekend_cache_does_not_refetch(tmp_path):
-    from buysignal.collectors import vix
+    from macro_portfolio_dashboard.collectors import vix
     path = tmp_path/'vix.csv'
     pd.Series([24.], index=pd.DatetimeIndex(['2026-10-30T20:00Z']), name='Close').to_csv(path)
     with patch.object(vix, 'refresh_vix_cache') as refresh:
@@ -109,14 +109,14 @@ def test_vix_valid_weekend_cache_does_not_refetch(tmp_path):
 
 @pytest.mark.parametrize('value', [float('nan'), float('inf'), 0., -1.])
 def test_invalid_cached_vix_is_not_a_market_reading(tmp_path, value):
-    from buysignal.collectors import vix
+    from macro_portfolio_dashboard.collectors import vix
     path = tmp_path/'vix.csv'
     pd.DataFrame({'Close':[value]}).to_csv(path)
     assert vix.load_latest_cached_vix(path) is None
 
 
 def test_closed_market_signal_rejects_stale_vix_without_refreshing():
-    from buysignal.signals import vix_signal
+    from macro_portfolio_dashboard.signals import vix_signal
     with patch.object(vix_signal, 'load_latest_cached_vix', return_value=35.), \
          patch.object(vix_signal, '_vix_session_is_current', return_value=False), \
          patch.object(vix_signal, 'get_latest_vix') as fetch:

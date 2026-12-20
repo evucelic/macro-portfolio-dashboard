@@ -12,8 +12,8 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from buysignal.collectors import chrome, fed_rate, fred, margin_debt, sectors, yield_curve
-from buysignal.collectors import vix as vix_mod
+from macro_portfolio_dashboard.collectors import chrome, fed_rate, fred, margin_debt, sectors, yield_curve
+from macro_portfolio_dashboard.collectors import vix as vix_mod
 
 # collectors/vix.py
 
@@ -22,7 +22,7 @@ def test_refresh_vix_cache_first_run(tmp_path):
     path = tmp_path / "vix.csv"
     idx = pd.date_range("2026-01-01", periods=3, freq="h", tz="UTC")
     series = pd.Series([20.0, 21.0, 22.0], index=idx, name="Close")
-    with patch("buysignal.collectors.vix._download_close", return_value=series):
+    with patch("macro_portfolio_dashboard.collectors.vix._download_close", return_value=series):
         assert vix_mod.refresh_vix_cache(path) is True
     df = pd.read_csv(path, index_col=0)
     assert len(df) == 3
@@ -34,7 +34,7 @@ def test_refresh_vix_cache_keeps_the_newer_value_for_an_overlapping_timestamp(tm
     pd.Series([20.0, 21.0], index=idx1, name="Close").to_csv(path)
     idx2 = pd.date_range("2026-01-01 01:00", periods=2, freq="h", tz="UTC")
     new_series = pd.Series([99.0, 23.0], index=idx2, name="Close")
-    with patch("buysignal.collectors.vix._download_close", return_value=new_series):
+    with patch("macro_portfolio_dashboard.collectors.vix._download_close", return_value=new_series):
         vix_mod.refresh_vix_cache(path)
     df = pd.read_csv(path, index_col=0)
     assert len(df) == 3
@@ -43,7 +43,7 @@ def test_refresh_vix_cache_keeps_the_newer_value_for_an_overlapping_timestamp(tm
 
 def test_refresh_vix_cache_no_data(tmp_path):
     path = tmp_path / "vix.csv"
-    with patch("buysignal.collectors.vix._download_close", return_value=None):
+    with patch("macro_portfolio_dashboard.collectors.vix._download_close", return_value=None):
         assert vix_mod.refresh_vix_cache(path) is False
     assert not path.exists()
 
@@ -73,7 +73,7 @@ def test_load_latest_cached_vix_empty_file(tmp_path):
 
 def test_get_latest_vix_raises_when_no_cache_and_download_fails(tmp_path):
     path = tmp_path / "vix.csv"
-    with patch("buysignal.collectors.vix._download_close", return_value=None):
+    with patch("macro_portfolio_dashboard.collectors.vix._download_close", return_value=None):
         with pytest.raises(RuntimeError):
             vix_mod.get_latest_vix(path)
 
@@ -248,7 +248,7 @@ def test_industry_earnings_growth_no_top_companies(monkeypatch):
 
 def test_update_sector_data_fetch_exception_leaves_cache_untouched(tmp_path):
     path = tmp_path / "sectors.csv"
-    with patch("buysignal.collectors.sectors._industry_market_caps", side_effect=RuntimeError("boom")):
+    with patch("macro_portfolio_dashboard.collectors.sectors._industry_market_caps", side_effect=RuntimeError("boom")):
         error = sectors.update_sector_data(path)
     assert not path.exists()
     assert error is not None
@@ -304,7 +304,7 @@ def test_percentage_parsing():
 
 def test_update_fed_rate_data_failure_leaves_cache_untouched(tmp_path):
     path = tmp_path / "fedwatch.csv"
-    with patch("buysignal.collectors.fed_rate._fetch_with_retries", return_value=(None, "ConnectionError: boom")):
+    with patch("macro_portfolio_dashboard.collectors.fed_rate._fetch_with_retries", return_value=(None, "ConnectionError: boom")):
         error = fed_rate.update_fed_rate_data(path)
     assert not path.exists()
     assert error == "ConnectionError: boom"
@@ -343,7 +343,7 @@ def _mock_fred_get(url, params=None, timeout=None):
 
 
 def test_fred_fetch_series_parses_and_drops_holiday_blanks():
-    with patch("buysignal.collectors.fred.requests.get", return_value=_mock_fred_response()):
+    with patch("macro_portfolio_dashboard.collectors.fred.requests.get", return_value=_mock_fred_response()):
         df = fred.fetch_series("T10Y3M")
     assert list(df.columns) == ["date", "value"]
     assert len(df) == 3
@@ -353,8 +353,8 @@ def test_fred_fetch_series_parses_and_drops_holiday_blanks():
 
 def test_update_yield_curve_data_writes_cache(tmp_path):
     path = tmp_path / "yieldcurve.csv"
-    with patch("buysignal.collectors.fred.requests.get", side_effect=_mock_fred_get), patch(
-        "buysignal.collectors.yield_curve.time.sleep"
+    with patch("macro_portfolio_dashboard.collectors.fred.requests.get", side_effect=_mock_fred_get), patch(
+        "macro_portfolio_dashboard.collectors.yield_curve.time.sleep"
     ):
         error = yield_curve.update_yield_curve_data(path)
     assert error is None
@@ -375,8 +375,8 @@ def _failing_policy_leg(series_id, label):
 def test_update_yield_curve_data_caches_curve_when_policy_legs_fail(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     with patch(
-        "buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
-    ), patch("buysignal.collectors.yield_curve.time.sleep"):
+        "macro_portfolio_dashboard.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
+    ), patch("macro_portfolio_dashboard.collectors.yield_curve.time.sleep"):
         error = yield_curve.update_yield_curve_data(path)
 
     assert error == "policy spread: HTTPError: 503"
@@ -395,8 +395,8 @@ def test_update_yield_curve_data_keeps_cached_policy_spread_when_legs_return_not
             return pd.DataFrame({"date": [pd.Timestamp("2026-08-21")], "value": [0.86]}), None
         return empty, None
 
-    with patch("buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=legs), patch(
-        "buysignal.collectors.yield_curve.time.sleep"
+    with patch("macro_portfolio_dashboard.collectors.yield_curve.fetch_series_with_retries", side_effect=legs), patch(
+        "macro_portfolio_dashboard.collectors.yield_curve.time.sleep"
     ):
         yield_curve.update_yield_curve_data(path)
 
@@ -409,8 +409,8 @@ def test_update_yield_curve_data_survives_a_truncated_cache(tmp_path):
     path.write_text("")
 
     with patch(
-        "buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
-    ), patch("buysignal.collectors.yield_curve.time.sleep"):
+        "macro_portfolio_dashboard.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
+    ), patch("macro_portfolio_dashboard.collectors.yield_curve.time.sleep"):
         error = yield_curve.update_yield_curve_data(path)
 
     assert error == "policy spread: HTTPError: 503"
@@ -422,8 +422,8 @@ def test_update_yield_curve_data_keeps_cached_policy_spread_when_legs_fail(tmp_p
     path.write_text("date,spread,policy_spread\n2026-08-21,0.80,-0.41\n")
 
     with patch(
-        "buysignal.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
-    ), patch("buysignal.collectors.yield_curve.time.sleep"):
+        "macro_portfolio_dashboard.collectors.yield_curve.fetch_series_with_retries", side_effect=_failing_policy_leg
+    ), patch("macro_portfolio_dashboard.collectors.yield_curve.time.sleep"):
         yield_curve.update_yield_curve_data(path)
 
     history = yield_curve.yield_curve_history(path)
@@ -434,8 +434,8 @@ def test_update_yield_curve_data_keeps_cached_policy_spread_when_legs_fail(tmp_p
 def test_update_yield_curve_data_failure_leaves_cache_untouched(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     with patch(
-        "buysignal.collectors.yield_curve.fetch_series_with_retries", return_value=(None, "ConnectionError: boom")
-    ), patch("buysignal.collectors.yield_curve.time.sleep"):
+        "macro_portfolio_dashboard.collectors.yield_curve.fetch_series_with_retries", return_value=(None, "ConnectionError: boom")
+    ), patch("macro_portfolio_dashboard.collectors.yield_curve.time.sleep"):
         error = yield_curve.update_yield_curve_data(path)
     assert not path.exists()
     assert error == "ConnectionError: boom"
@@ -468,7 +468,7 @@ def _chromedriver_log_in_tmp(tmp_path, monkeypatch):
 def test_chrome_session_removes_its_profile_dir_when_the_body_raises():
     """A crashed session never deletes its own profile; left alone they pile up in /tmp."""
     driver = MagicMock()
-    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver) as chrome_cls:
+    with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver) as chrome_cls:
         with pytest.raises(ValueError):
             with chrome.chrome_session(30):
                 raise ValueError("tab crashed")
@@ -480,7 +480,7 @@ def test_chrome_session_removes_its_profile_dir_when_the_body_raises():
 
 def test_chrome_session_quits_the_driver_on_the_happy_path():
     driver = MagicMock()
-    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+    with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver):
         with chrome.chrome_session(30) as yielded:
             assert yielded is driver
         driver.quit.assert_called_once()
@@ -488,7 +488,7 @@ def test_chrome_session_quits_the_driver_on_the_happy_path():
 
 def test_chrome_session_quits_the_driver_when_the_body_raises():
     driver = MagicMock()
-    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+    with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver):
         with pytest.raises(ValueError):
             with chrome.chrome_session(30):
                 raise ValueError("scrape blew up")
@@ -499,7 +499,7 @@ def test_chrome_session_quits_the_driver_when_the_timeout_setting_raises():
     """A failure after the browser starts must still quit it, or a chrome process is left behind."""
     driver = MagicMock()
     driver.set_page_load_timeout.side_effect = RuntimeError("session not created")
-    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+    with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver):
         with pytest.raises(RuntimeError):
             with chrome.chrome_session(30):
                 pass
@@ -508,7 +508,7 @@ def test_chrome_session_quits_the_driver_when_the_timeout_setting_raises():
 
 def test_chrome_session_sets_the_page_load_timeout_it_was_given():
     driver = MagicMock()
-    with patch("buysignal.collectors.chrome.webdriver.Chrome", return_value=driver):
+    with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver):
         with chrome.chrome_session(42):
             pass
     driver.set_page_load_timeout.assert_called_once_with(42)

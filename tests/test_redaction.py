@@ -1,8 +1,8 @@
 """Credentials never reach the refresh journal, a Telegram message or the browser."""
 from datetime import datetime, timezone
 
-from buysignal.redaction import public_env, redact, redact_strings
-from buysignal.schedule.journal import RefreshJournal
+from macro_portfolio_dashboard.redaction import public_env, redact, redact_strings
+from macro_portfolio_dashboard.schedule.journal import RefreshJournal
 
 TOKEN = "123456789:AAFakeTelegramTokenForTestsOnly_abcdefg"
 FLEX = "987654321098765432109876"

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.collectors import entry, vix
+from macro_portfolio_dashboard.collectors import entry, vix
 
 
 @pytest.fixture(autouse=True)

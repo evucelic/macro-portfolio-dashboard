@@ -10,7 +10,7 @@ from datetime import date
 import os
 import sys
 
-from buysignal.broker.flex import FlexError, fetch, parse
+from macro_portfolio_dashboard.broker.flex import FlexError, fetch, parse
 
 
 def _summary(statement) -> list[str]:

@@ -60,8 +60,8 @@ jobs:
           pull: true
           no-cache: ${{ github.event_name == 'schedule' }}
           tags: |
-            ghcr.io/evucelic/buy-signal:latest
-            ghcr.io/evucelic/buy-signal:${{ github.sha }}
+            ghcr.io/evucelic/macro-portfolio-dashboard:latest
+            ghcr.io/evucelic/macro-portfolio-dashboard:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -84,4 +84,4 @@ jobs:
           # The server's apphost-ssh resets the checkout to this commit, pulls its image, checks
           # health and rolls back on failure (ops/apphost).
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes "$SSH_USER@$HOST" \
-            "deploy buysignal $GITHUB_SHA"
+            "deploy macro-portfolio-dashboard $GITHUB_SHA"

@@ -6,7 +6,7 @@ nothing to monkeypatch.
 
 from datetime import datetime
 
-from buysignal.schedule import market_hours
+from macro_portfolio_dashboard.schedule import market_hours
 
 ET = market_hours.ET
 CT = market_hours.CT

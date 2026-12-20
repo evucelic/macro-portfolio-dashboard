@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from buysignal.collectors import sectors, vix, yield_curve
-from buysignal.signals import market_signal, sector_signal, vix_signal, yield_curve_signal
+from macro_portfolio_dashboard.collectors import sectors, vix, yield_curve
+from macro_portfolio_dashboard.signals import market_signal, sector_signal, vix_signal, yield_curve_signal
 
 _TRADING_DAYS = 60
 _CURVE = 0.85
@@ -40,15 +40,15 @@ def _write_pre_schema_cache(path):
 
 
 def _refresh(path):
-    with patch("buysignal.collectors.fred.requests.get", side_effect=_fake_fred_get), patch(
-        "buysignal.collectors.yield_curve.time.sleep"
+    with patch("macro_portfolio_dashboard.collectors.fred.requests.get", side_effect=_fake_fred_get), patch(
+        "macro_portfolio_dashboard.collectors.yield_curve.time.sleep"
     ):
         return yield_curve.update_yield_curve_data(path)
 
 
 def _score_against(path):
     with patch(
-        "buysignal.signals.yield_curve_signal.yield_curve_history",
+        "macro_portfolio_dashboard.signals.yield_curve_signal.yield_curve_history",
         side_effect=lambda: yield_curve.yield_curve_history(path),
     ):
         return yield_curve_signal.score()
@@ -90,11 +90,11 @@ def _vix_bars(closes, start="2026-01-01 14:00"):
 
 def test_a_vix_download_reaches_the_signal_through_the_cache(tmp_path):
     path = tmp_path / "vix.csv"
-    with patch("buysignal.collectors.vix._download_close", return_value=_vix_bars([18.0, 33.0])):
+    with patch("macro_portfolio_dashboard.collectors.vix._download_close", return_value=_vix_bars([18.0, 33.0])):
         vix.refresh_vix_cache(path)
         with patch(
-            "buysignal.signals.vix_signal.get_latest_vix", new=lambda: vix.get_latest_vix(path, now=pd.Timestamp("2026-01-02 20:00Z"))
-        ), patch("buysignal.signals.vix_signal.vix_change_pct", new=lambda: vix.vix_change_pct(path)):
+            "macro_portfolio_dashboard.signals.vix_signal.get_latest_vix", new=lambda: vix.get_latest_vix(path, now=pd.Timestamp("2026-01-02 20:00Z"))
+        ), patch("macro_portfolio_dashboard.signals.vix_signal.vix_change_pct", new=lambda: vix.vix_change_pct(path)):
             signal = vix_signal.score()
 
     assert signal.score == 33.0
@@ -103,7 +103,7 @@ def test_a_vix_download_reaches_the_signal_through_the_cache(tmp_path):
 
 
 def test_a_market_download_reaches_the_signal_through_the_cache(tmp_path):
-    from buysignal.collectors import entry
+    from macro_portfolio_dashboard.collectors import entry
     path = tmp_path / "marketdaily.csv"
     index = pd.bdate_range("2025-01-01", periods=250)
     closes = [100.] * 249 + [90.]
@@ -124,14 +124,14 @@ def test_a_sector_fetch_reaches_the_signal_through_the_cache(tmp_path):
                            "market_cap": [float(len(keys) - i) * 1e12 for i in range(len(keys))]})
     # the checklist reads the five largest; the rest are shown, not counted
     growth = {"a": 0.2, "b": 0.1, "c": 0.05, "d": -0.1, "e": -0.2} | {k: 0.3 for k in keys[5:]}
-    with patch("buysignal.collectors.sectors._industry_market_caps", return_value=ranked), patch(
-        "buysignal.collectors.sectors._industry_earnings_data",
+    with patch("macro_portfolio_dashboard.collectors.sectors._industry_market_caps", return_value=ranked), patch(
+        "macro_portfolio_dashboard.collectors.sectors._industry_earnings_data",
         new=lambda key: {"earnings_growth_estimate_1y": growth[key], "estimate_coverage": 1., "sampled_companies": 8, "covered_companies": 8, "sampled_weight": .8, "covered_weight": .8}
     ):
         assert sectors.update_sector_data(path, tmp_path / "companies.csv") is None
 
     with patch(
-        "buysignal.signals.sector_signal.sector_performance", new=lambda: sectors.sector_performance(path)
+        "macro_portfolio_dashboard.signals.sector_signal.sector_performance", new=lambda: sectors.sector_performance(path)
     ):
         signal = sector_signal.score()
 

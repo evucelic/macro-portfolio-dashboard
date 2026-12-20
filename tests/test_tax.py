@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from buysignal.portfolio import tax
+from macro_portfolio_dashboard.portfolio import tax
 
 TODAY = date(2026, 11, 18)
 

@@ -5,8 +5,8 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from buysignal.collectors import fed_rate
-from buysignal.schedule import runner
+from macro_portfolio_dashboard.collectors import fed_rate
+from macro_portfolio_dashboard.schedule import runner
 
 TODAY = pd.Timestamp("2026-10-29")
 
