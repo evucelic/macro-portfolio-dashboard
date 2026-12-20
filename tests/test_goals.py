@@ -41,12 +41,14 @@ def test_unreadable_goals_are_refused(text):
         goals.parse(text, TODAY)
 
 
-def test_goals_claim_in_priority_order():
-    first, second = goals.parse("Car 10000 by 2027-06", TODAY), goals.parse("Trip 3000 summer 2027", TODAY)
+def test_the_earliest_sale_claims_first_whatever_the_order_given():
+    car, trip = goals.parse("Car 10000 by 2027-09 sell 2027-09", TODAY), goals.parse("Trip 3000 summer 2027", TODAY)
+    open_ended = goals.parse("Bike 500", TODAY)
 
-    rows = goals.funding([first, second], 11500, TODAY)
+    rows = goals.funding([open_ended, car, trip], 11500, TODAY)
 
-    assert [r["claimed"] for r in rows] == [10000, 1500] and rows[1]["funded"] == pytest.approx(.5)
+    assert [r["goal"].name for r in rows] == ["Trip", "Car", "Bike"]
+    assert [r["claimed"] for r in rows] == [3000, 8500, 0] and rows[1]["funded"] == pytest.approx(.85)
 
 
 def test_the_store_keeps_goals_in_claim_order(tmp_path):

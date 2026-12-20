@@ -93,7 +93,9 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
         held = float(position["quantity"])
         queue = open_lots.get(symbol, [])
         known = sum(lot.quantity for lot in queue)
-        fx_now = float(position["fx_rate"]) if position.get("fx_rate") else _rate_to_eur(position["currency"], date.today(), None, None, eurusd_now)
+        # today's rate, like every other euro figure; IBKR's statement rate only when there is none
+        fx_now = (_rate_to_eur(position["currency"], date.today(), None, None, eurusd_now)
+                  or (float(position["fx_rate"]) if position.get("fx_rate") else None))
         if fx_now is None:
             continue
         if held - known > 1e-9:

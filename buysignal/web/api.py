@@ -136,7 +136,7 @@ class Api:
 
     def post(self, name: str, body: dict):
         handler = {"calc/buy": self.calc_buy, "calc/sell": self.calc_sell, "goals/save": self.save_goal,
-                   "goals/delete": self.delete_goal, "goals/order": self.order_goals, "targets/save": self.save_targets}.get(name)
+                   "goals/delete": self.delete_goal, "targets/save": self.save_targets}.get(name)
         return handler(body) if handler else None
 
     # series by id: h:<held symbol>, y:<Yahoo symbol>, fx:<currency against the euro>
@@ -513,17 +513,16 @@ class Api:
         listed = store.goals() if store else []
         today = self._today()
         account = self.account()
-        plain = [_goal_dict(g) for g in listed]
         if not listed or account is None or not account.positions:
-            return {"goals": plain, "available": None}
+            return {"goals": [_goal_dict(g) for g in goal_rules.by_sale(listed)], "available": None}
         available, cash, lots, realised, history_from = self._available(account, today)
         mix = self._mix_closes(account)
         fee = self._fee(account)
         rows = []
         cash_left = cash
-        for row, base in zip(goal_rules.funding(listed, available, today), plain):
+        for row in goal_rules.funding(listed, available, today):
             goal = row["goal"]
-            entry = {**base, "claimed": row["claimed"], "funded": row["funded"], "months_to_sell": row["months_to_sell"],
+            entry = {**_goal_dict(goal), "claimed": row["claimed"], "funded": row["funded"], "months_to_sell": row["months_to_sell"],
                      "sell_day": _iso(goal.sell_day)}
             from_cash = min(cash_left, row["claimed"])
             cash_left -= from_cash
@@ -567,13 +566,6 @@ class Api:
         store = self._store()
         if not store.remove_goal(str(body.get("name") or "")[:60]):
             raise ValueError("No such goal")
-        return self.goals({})
-
-    def order_goals(self, body):
-        names = body.get("names")
-        if not isinstance(names, list) or not all(isinstance(n, str) for n in names) or len(names) > 50:
-            raise ValueError("names: a list of goal names")
-        self._store().order_goals(names)
         return self.goals({})
 
     # settings

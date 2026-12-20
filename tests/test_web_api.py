@@ -146,7 +146,7 @@ def test_an_overweight_listing_gets_its_cost_and_break_even(dashboard):
     assert over["break_even"] == pytest.approx(over["cost"] / over["proceeds"])
 
 
-def test_goals_are_added_renamed_reordered_and_removed_in_the_app(dashboard):
+def test_goals_are_added_renamed_and_removed_in_the_app_and_claim_by_sale_date(dashboard):
     api, _ = dashboard
     api.post("goals/save", {"name": "Car", "amount": 3000, "start": "2028-01-01", "end": "2028-06-30", "slip_months": 3})
     with pytest.raises(ValueError):
@@ -154,10 +154,10 @@ def test_goals_are_added_renamed_reordered_and_removed_in_the_app(dashboard):
     with pytest.raises(ValueError):
         api.post("goals/save", {"name": "Old", "amount": 10, "end": "2020-01-01"})
     api.post("goals/save", {"original": "Car", "name": "Van", "amount": 4000, "start": "2028-01-01", "end": "2028-06-30"})
-    assert [g["name"] for g in api.get("goals", {})["goals"]] == ["Trip", "Van"]
-    api.post("goals/order", {"names": ["Van", "Trip"]})
     goals = api.get("goals", {})["goals"]
-    assert [g["name"] for g in goals] == ["Van", "Trip"] and goals[0]["amount"] == 4000
+    assert [g["name"] for g in goals] == ["Trip", "Van"] and goals[1]["amount"] == 4000
+    api.post("goals/save", {"original": "Van", "name": "Van", "amount": 4000, "sell": "2027-03-01", "end": "2027-03-31"})
+    assert [g["name"] for g in api.get("goals", {})["goals"]] == ["Van", "Trip"]
     api.post("goals/delete", {"name": "Van"})
     assert [g["name"] for g in api.get("goals", {})["goals"]] == ["Trip"]
 

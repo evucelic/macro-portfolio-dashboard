@@ -54,6 +54,15 @@ def test_dollar_lots_are_costed_at_ibkrs_rate_on_the_trade_date_with_the_commiss
     assert lots[0].cost == pytest.approx(1002 * .9) and lots[0].value == pytest.approx(1250 * .8)
 
 
+def test_dollar_lots_are_valued_at_todays_rate_not_the_statements():
+    trades = [trade("2026-03-17", 10, 100, symbol="VUAA", currency="USD", fx="0.9")]
+
+    lots, _ = tax.lots(trades, position(10, 1000, symbol="VUAA", currency="USD", fx="0.92"), {"VUAA": 125.}, 1.25)
+    no_rate, _ = tax.lots(trades, position(10, 1000, symbol="VUAA", currency="USD", fx="0.92"), {"VUAA": 125.}, None)
+
+    assert lots[0].value == pytest.approx(1250 / 1.25) and no_rate[0].value == pytest.approx(1250 * .92)
+
+
 def test_shares_bought_before_the_history_are_one_undated_lot_taxed_until_proven_old():
     lots, realised = tax.lots([trade("2026-03-02", 10, 50)], position(15, 750), {"VWCG": 60.}, 1.1)
 
