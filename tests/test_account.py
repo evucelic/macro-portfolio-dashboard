@@ -76,8 +76,18 @@ def test_targets_name_held_listings_or_cash_and_total_100(store):
         "VUAA": .55, "VWCG": .2, "AVWS": .2, "CASH": .05}
     with pytest.raises(ValueError, match="total 100"):
         store.set_targets({"VUAA": "60"})
-    with pytest.raises(ValueError, match="Not a listing you hold"):
-        store.set_targets({"SPY": "100"})
+    with pytest.raises(ValueError, match="not a Yahoo symbol"):
+        store.set_targets({"no such thing": "100"})
+
+
+def test_a_new_listing_joins_the_target_by_its_yahoo_symbol_and_folds_in_once_held(store):
+    store.save_statement(STATEMENT, NOW)
+
+    assert store.set_targets({"VUAA": "50", "vwce.de": "50"}) == {"VUAA": .5, "VWCE.DE": .5}
+    iwda = replace(STATEMENT.positions[0], symbol="VWCE", exchange="IBIS", currency="EUR")
+    store.save_statement(replace(STATEMENT, positions=(*STATEMENT.positions, iwda)), NOW)
+
+    assert store.targets() == {"VUAA": .5, "VWCE": .5}
 
 
 def test_a_sync_stores_the_downloaded_statement(store, monkeypatch):

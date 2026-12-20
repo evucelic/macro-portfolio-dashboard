@@ -274,17 +274,44 @@ def test_update_sector_data_fetch_exception_leaves_cache_untouched(tmp_path):
     assert "boom" in error
 
 
-def test_update_sector_data_success_returns_none(tmp_path):
-    path = tmp_path / "sectors.csv"
-    ranking = pd.DataFrame({"industry": [f"X{i}" for i in range(5)], "key": [f"x{i}" for i in range(5)], "market_cap": [1.] * 5})
-    estimate = {"earnings_growth_estimate_1y": .1, "sampled_companies": 8, "covered_companies": 8,
-                "sampled_weight": .8, "covered_weight": .8, "estimate_coverage": 1.}
+def test_update_sector_data_writes_industries_and_their_companies(tmp_path):
+    path, members = tmp_path / "sectors.csv", tmp_path / "companies.csv"
+    n = sectors.EARNINGS_INDUSTRIES
+    ranking = pd.DataFrame({"industry": [f"X{i}" for i in range(n)], "key": [f"x{i}" for i in range(n)], "market_cap": [1.] * n})
+    company = {"symbol": "AAA", "name": "A Inc", "weight": .5, "growth_1y": .1}
     with patch.object(sectors, "_industry_market_caps", return_value=ranking), \
-         patch.object(sectors, "_industry_earnings_data", return_value=estimate):
-        error = sectors.update_sector_data(path)
+         patch.object(sectors, "_industry_earnings_data", side_effect=lambda key: {
+             "earnings_growth_estimate_1y": .1, "sampled_companies": 8, "covered_companies": 8, "sampled_weight": .8,
+             "covered_weight": .8, "estimate_coverage": 1., "companies": [company]}):
+        error = sectors.update_sector_data(path, members)
     assert error is None
-    assert path.exists()
+    assert len(pd.read_csv(path)) == n and "companies" not in pd.read_csv(path).columns
     assert path.with_name("sectors_history.csv").exists()
+    written = sectors.companies(members)
+    assert len(written) == n and set(written["industry_key"]) == set(ranking["key"])
+
+
+def test_a_company_carries_its_revisions_and_the_industry_its_weighted_trend(monkeypatch):
+    top_df = pd.DataFrame({"market weight": [0.75, 0.25], "name": ["Aa", "Bb"]}, index=["AAA", "BBB"])
+
+    class FakeIndustry:
+        def __init__(self, key):
+            self.top_companies = top_df
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            now, then = (2.2, 2.0) if symbol == "AAA" else (1.0, 1.0)
+            self.earnings_estimate = pd.DataFrame({"growth": [.05, .1], "avg": [1.9, now], "numberOfAnalysts": [30, 28]}, index=["0y", "+1y"])
+            self.eps_trend = pd.DataFrame({"90daysAgo": [then], "30daysAgo": [now]}, index=["+1y"])
+            self.eps_revisions = pd.DataFrame({"upLast30days": [5], "downLast30days": [1]}, index=["+1y"])
+
+    monkeypatch.setattr(sectors.yf, "Industry", FakeIndustry)
+    monkeypatch.setattr(sectors.yf, "Ticker", FakeTicker)
+    result = sectors._industry_earnings_data("k")
+    first = result["companies"][0]
+    assert first["name"] == "Aa" and first["up_30d"] == 5 and first["down_30d"] == 1 and first["analysts"] == 28
+    assert result["revision_90d"] == pytest.approx(.75 * .1)
+    assert result["earnings_growth_estimate_0y"] == pytest.approx(.05)
 
 
 # collectors/fed_rate.py (non-Selenium logic only)

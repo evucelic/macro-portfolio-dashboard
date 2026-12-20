@@ -129,19 +129,16 @@ def test_a_market_download_reaches_the_signal_through_the_cache(tmp_path):
 
 def test_a_sector_fetch_reaches_the_signal_through_the_cache(tmp_path):
     path = tmp_path / "sectors.csv"
-    ranked = pd.DataFrame(
-        {
-            "key": ["a", "b", "c", "d", "e"],
-            "industry": ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"],
-            "market_cap": [5e12, 4e12, 3e12, 2e12, 1e12],
-        }
-    )
-    growth = {"a": 0.2, "b": 0.1, "c": 0.05, "d": -0.1, "e": -0.2}
+    keys = [chr(ord("a") + i) for i in range(sectors.EARNINGS_INDUSTRIES)]
+    ranked = pd.DataFrame({"key": keys, "industry": [k.upper() for k in keys],
+                           "market_cap": [float(len(keys) - i) * 1e12 for i in range(len(keys))]})
+    # the checklist reads the five largest; the rest are shown, not counted
+    growth = {"a": 0.2, "b": 0.1, "c": 0.05, "d": -0.1, "e": -0.2} | {k: 0.3 for k in keys[5:]}
     with patch("buysignal.collectors.sectors._industry_market_caps", return_value=ranked), patch(
         "buysignal.collectors.sectors._industry_earnings_data",
         new=lambda key: {"earnings_growth_estimate_1y": growth[key], "estimate_coverage": 1., "sampled_companies": 8, "covered_companies": 8, "sampled_weight": .8, "covered_weight": .8}
     ):
-        assert sectors.update_sector_data(path) is None
+        assert sectors.update_sector_data(path, tmp_path / "companies.csv") is None
 
     with patch(
         "buysignal.signals.sector_signal.sector_performance", new=lambda: sectors.sector_performance(path)

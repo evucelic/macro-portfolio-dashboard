@@ -734,9 +734,11 @@ class Api:
         if not targets:
             raise ValueError("Set a target mix first (Portfolio → Mix)")
         fees = store.fees() if store else {}
-        result = plan.purchase_plan(amount, account.holdings, account.prices, account.eurusd, targets, fees, fees.get("FX"))
+        result = plan.purchase_plan(amount, account.holdings, account.prices, account.eurusd, targets, fees, fees.get("FX"),
+                                    currencies=account.currencies)
         if result is None:
-            raise ValueError("A price or the EUR/USD rate is missing")
+            waiting = [s for s in targets if s not in account.prices]
+            raise ValueError(f"No price yet for {', '.join(waiting)}" if waiting else "A price or the EUR/USD rate is missing")
         return {**result, "targets": targets}
 
     def calc_sell(self, body):

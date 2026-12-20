@@ -12,6 +12,7 @@ import pandas as pd
 
 from buysignal import config
 from buysignal.portfolio import panels, plan, quotes
+from buysignal.web import watch
 
 STATUS = config.DATA_DIR / "web" / "status.json"
 STALE_AFTER_SEC = 2 * 86400
@@ -48,11 +49,16 @@ def read(store, now: datetime | None = None) -> panels.Account:
             old.append(symbol)
     if old:
         notes.append("prices not refreshed for two days: " + ", ".join(old))
+    prices, currencies = plan.prices(listed, positions), {}
+    for symbol in watch.new_targets(store):
+        price, currency = watch.listing(store, symbol)
+        if price is not None:
+            prices[symbol], currencies[symbol] = price, currency
     return panels.Account(
         positions=positions, holdings=store.holdings(), cash=store.cash(), nav=store.nav(), deposits=store.deposits(),
-        trades=store.trades(), meta=store.account(), targets=store.targets(), prices=plan.prices(listed, positions),
+        trades=store.trades(), meta=store.account(), targets=store.targets(), prices=prices,
         quotes=listed, eurusd=eurusd, closes=closes, eurusd_history=history, benchmarks=benchmarks,
-        history_complete=store.history_complete(), today=now.date(), notes=notes)
+        history_complete=store.history_complete(), today=now.date(), notes=notes, currencies=currencies)
 
 
 def fed() -> tuple[pd.DataFrame | None, bool]:

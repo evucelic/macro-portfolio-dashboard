@@ -167,15 +167,16 @@ class PortfolioStore:
                                 for p in positions.values())
 
     def targets(self):
-        """The chosen mix as {symbol or CASH: share of everything in the account}; empty until /target sets one."""
+        """The chosen mix as {symbol or CASH: share of everything in the account}; empty until /target sets one.
+        A listing not held yet is named by its Yahoo symbol until a statement shows it."""
         with self.connection() as db:
-            return {row['symbol']: float(Decimal(row['weight']) / 100) for row in db.execute('SELECT * FROM targets')}
+            return {instruments.held_key(row['symbol']): float(Decimal(row['weight']) / 100) for row in db.execute('SELECT * FROM targets')}
 
     def set_targets(self, weights):
-        """Replace the mix. Weights are percentages of held listings or CASH and must total 100."""
+        """Replace the mix. Weights are percentages of listings (held, or new by Yahoo symbol) or CASH and must total 100."""
         cleaned = {}
         for symbol, weight in weights.items():
-            name = instruments.CASH if symbol.upper() == instruments.CASH else instruments.resolve(symbol).symbol
+            name = instruments.CASH if symbol.strip().upper() == instruments.CASH else instruments.target_key(symbol)
             if name in cleaned:
                 raise ValueError('Name each listing once.')
             cleaned[name] = number(weight, positive=False)

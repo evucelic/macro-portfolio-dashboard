@@ -86,7 +86,8 @@ def allocation(holdings: dict, price: dict, eurusd: float | None, targets: dict 
 
 
 def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targets: dict,
-                  fees: dict | None = None, fx: tuple | None = None, max_fee_share: float = MAX_FEE_SHARE) -> dict | None:
+                  fees: dict | None = None, fx: tuple | None = None, max_fee_share: float = MAX_FEE_SHARE,
+                  currencies: dict | None = None) -> dict | None:
     """Whole-share orders for `cash` ({currency: amount}, or a number of euros), fees included.
 
     For each group of listings, shares go one at a time to the listing furthest below target while the
@@ -97,7 +98,8 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
     cash = {REPORT_CURRENCY: float(cash)} if isinstance(cash, (int, float)) else {c: float(a) for c, a in cash.items()}
     securities = {s: w for s, w in targets.items() if s != instruments.CASH}
     symbols = list(dict.fromkeys([*securities, *holdings]))
-    currency = {s: (holdings[s].get("currency") if s in holdings else None) or _currency(s) for s in symbols}
+    currency = {s: (holdings[s].get("currency") if s in holdings else None) or _currency(s) or (currencies or {}).get(s)
+                for s in symbols}
     if not securities or any(price.get(s) is None or to_euros(1, currency[s], eurusd) is None for s in symbols):
         return None
     euro_price = {s: to_euros(price[s], currency[s], eurusd) for s in symbols}

@@ -14,6 +14,7 @@ VIX_HISTORY_CSV = DATA_DIR / "vixhistory.csv"  # long daily closes, context only
 FEDWATCH_CSV = DATA_DIR / "fedwatch.csv"
 MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
+SECTOR_COMPANIES_CSV = DATA_DIR / "sector_companies.csv"  # the constituents behind each industry's estimate
 MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
 CREDIT_CSV = DATA_DIR / "creditbaa.csv"  # Baa spread (credit.csv is a different series)
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
@@ -72,6 +73,7 @@ MARKET_DAILY_PERIOD = "5y"          # bootstrap history; incremental requests be
 
 # Leading industries (#4/#5): top industries by market cap, earnings growth
 SECTOR_TOP_N = 5              # how many top industries (by market cap, across all sectors) to consider
+EARNINGS_INDUSTRIES = 12      # industries collected and shown; the checklist reads the top SECTOR_TOP_N of them
 SECTOR_GROWTH_QUORUM = 3      # at least this many of the top N must have positive forward earnings growth
 SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # covered weight / sampled top-constituent weight
 SECTOR_MAX_CACHE_AGE_HOURS = 96

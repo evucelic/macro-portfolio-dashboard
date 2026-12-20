@@ -1,7 +1,9 @@
-"""Top industries by market cap and their forward earnings growth (#4/#5), cached to CSV.
+"""Top industries by market cap and their forward earnings growth (#4/#5), cached to CSV, with the
+constituents behind each estimate (growth, analysts, 30-day revisions, 90-day trend) in a second CSV.
 
 Industry market cap is the sector's market cap times the industry's weight in it, so about 11
-sector requests cover about 145 industries.
+sector requests cover about 145 industries. One estimate request per company covers its growth,
+trend and revisions (all from Yahoo's earningsTrend module).
 """
 
 import logging
@@ -13,7 +15,8 @@ import pandas as pd
 import yfinance as yf
 from yfinance.const import SECTOR_INDUSTY_MAPPING_LC
 
-from buysignal.config import SECTOR_TOP_CONSTITUENTS, SECTOR_TOP_N, SECTORS_CSV, SECTOR_MIN_ESTIMATE_COVERAGE, SECTOR_MAX_CACHE_AGE_HOURS
+from buysignal.config import (EARNINGS_INDUSTRIES, SECTOR_COMPANIES_CSV, SECTOR_MAX_CACHE_AGE_HOURS, SECTOR_MIN_ESTIMATE_COVERAGE,
+                              SECTOR_TOP_CONSTITUENTS, SECTORS_CSV)
 from buysignal.collectors.cache import write_csv
 
 log = logging.getLogger(__name__)
@@ -34,15 +37,42 @@ def _industry_market_caps() -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values("market_cap", ascending=False).reset_index(drop=True)
 
 
+def _cell(frame, row: str, column: str) -> float | None:
+    try:
+        value = float(frame.loc[row, column])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _company(symbol: str, name: str, weight: float) -> dict:
+    ticker = yf.Ticker(symbol)
+    estimate = ticker.earnings_estimate
+    row = {"symbol": symbol, "name": name, "weight": weight, "growth_1y": _cell(estimate, "+1y", "growth"),
+           "growth_0y": _cell(estimate, "0y", "growth"), "eps_1y": _cell(estimate, "+1y", "avg"),
+           "analysts": _cell(estimate, "+1y", "numberOfAnalysts")}
+    try:
+        trend, revisions = ticker.eps_trend, ticker.eps_revisions
+    except Exception:
+        trend = revisions = None
+    row.update(eps_90d_ago=_cell(trend, "+1y", "90daysAgo"), eps_30d_ago=_cell(trend, "+1y", "30daysAgo"),
+               up_30d=_cell(revisions, "+1y", "upLast30days"), down_30d=_cell(revisions, "+1y", "downLast30days"))
+    return row
+
+
 def _industry_earnings_data(industry_key: str) -> dict:
+    """The industry's market-weighted +1y EPS growth over its top constituents with an estimate, and the
+    constituents themselves under "companies"."""
     top = yf.Industry(industry_key).top_companies
-    result = {"earnings_growth_estimate_1y": float("nan"), "sampled_companies": 0,
-              "covered_companies": 0, "sampled_weight": 0., "covered_weight": 0.,
-              "estimate_coverage": 0., "analysts_min": float("nan"), "analysts_max": float("nan")}
+    result = {"earnings_growth_estimate_1y": float("nan"), "earnings_growth_estimate_0y": float("nan"),
+              "revision_90d": float("nan"), "sampled_companies": 0, "covered_companies": 0, "sampled_weight": 0.,
+              "covered_weight": 0., "estimate_coverage": 0., "analysts_min": float("nan"), "analysts_max": float("nan"),
+              "companies": []}
     if top is None or top.empty:
         return result
     top = top.loc[~top.index.duplicated()].head(SECTOR_TOP_CONSTITUENTS)
-    weights, growths, counts = [], [], []
+    names = top["name"] if "name" in top.columns else pd.Series(top.index, index=top.index)
+    companies, covered = [], []
     sampled_weight = 0.
     for symbol, raw_weight in top["market weight"].items():
         weight = float(raw_weight)
@@ -50,48 +80,53 @@ def _industry_earnings_data(industry_key: str) -> dict:
             continue
         sampled_weight += weight
         try:
-            estimate = yf.Ticker(symbol).earnings_estimate
-            if "growth" not in estimate.columns or "+1y" not in estimate.index:
-                continue
-            growth = float(estimate.loc["+1y", "growth"])
-            if not math.isfinite(growth):
-                continue
-            analyst_count = estimate.loc["+1y"].get("numberOfAnalysts")
-            if pd.notna(analyst_count) and float(analyst_count) <= 0:
-                continue
-            weights.append(weight)
-            growths.append(growth)
-            if pd.notna(analyst_count):
-                counts.append(int(analyst_count))
+            row = _company(symbol, str(names.get(symbol, symbol)), weight)
         except Exception as exc:
             log.warning("EPS estimate missing for %s (%s)", symbol, type(exc).__name__)
-    covered_weight = sum(weights)
-    result.update(sampled_companies=len(top), covered_companies=len(weights),
-                  sampled_weight=sampled_weight, covered_weight=covered_weight,
-                  estimate_coverage=covered_weight/sampled_weight if sampled_weight else 0.)
-    if covered_weight:
-        result["earnings_growth_estimate_1y"] = sum(w*g for w,g in zip(weights, growths))/covered_weight
-    if counts:
-        result.update(analysts_min=min(counts), analysts_max=max(counts))
+            continue
+        companies.append(row)
+        if row["growth_1y"] is not None and (row["analysts"] is None or row["analysts"] > 0):
+            covered.append(row)
+    covered_weight = sum(r["weight"] for r in covered)
+    result.update(sampled_companies=len(top), covered_companies=len(covered), sampled_weight=sampled_weight,
+                  covered_weight=covered_weight, estimate_coverage=covered_weight / sampled_weight if sampled_weight else 0.,
+                  companies=companies)
+
+    def weighted(rows, value):
+        total = sum(r["weight"] for r in rows)
+        return sum(r["weight"] * value(r) for r in rows) / total if total else float("nan")
+    if covered:
+        result["earnings_growth_estimate_1y"] = weighted(covered, lambda r: r["growth_1y"])
+        current = [r for r in covered if r["growth_0y"] is not None]
+        result["earnings_growth_estimate_0y"] = weighted(current, lambda r: r["growth_0y"])
+        revised = [r for r in covered if r["eps_1y"] and r["eps_90d_ago"] and r["eps_90d_ago"] > 0]
+        result["revision_90d"] = weighted(revised, lambda r: r["eps_1y"] / r["eps_90d_ago"] - 1)
+        counts = [int(r["analysts"]) for r in covered if r["analysts"] is not None]
+        if counts:
+            result.update(analysts_min=min(counts), analysts_max=max(counts))
     return result
 
 
-def update_sector_data(filepath: Path = SECTORS_CSV) -> str | None:
-    """Refresh the cached top industries; the error text, or None."""
-    filepath = Path(filepath)
+def update_sector_data(filepath: Path = SECTORS_CSV, companies_path: Path = SECTOR_COMPANIES_CSV) -> str | None:
+    """Refresh the cached top industries and their constituents; the error text, or None."""
+    filepath, companies_path = Path(filepath), Path(companies_path)
 
     try:
-        ranked = _industry_market_caps().head(SECTOR_TOP_N).copy()
-        if len(ranked) != SECTOR_TOP_N or ranked["key"].duplicated().any():
+        ranked = _industry_market_caps().head(EARNINGS_INDUSTRIES).copy()
+        if len(ranked) != EARNINGS_INDUSTRIES or ranked["key"].duplicated().any():
             raise ValueError("Industry ranking is incomplete or duplicated")
         if not ranked["market_cap"].map(lambda v: math.isfinite(float(v)) and float(v) > 0).all():
             raise ValueError("Invalid industry market caps")
-        estimates = pd.DataFrame([_industry_earnings_data(key) for key in ranked["key"]], index=ranked.index)
-        ranked = pd.concat([ranked, estimates], axis=1)
+        found = [_industry_earnings_data(key) for key in ranked["key"]]
+        members = pd.DataFrame([{"industry_key": key, **company} for key, data in zip(ranked["key"], found)
+                                for company in data.pop("companies", [])])
+        ranked = pd.concat([ranked, pd.DataFrame(found, index=ranked.index)], axis=1)
         valid = (ranked.estimate_coverage >= SECTOR_MIN_ESTIMATE_COVERAGE) & ranked.earnings_growth_estimate_1y.notna()
         if int(valid.sum()) < 3:
             raise ValueError("Fewer than three industries meet the estimate-coverage minimum")
-        ranked["fetched_at"] = pd.Timestamp.now(tz="UTC").isoformat()
+        stamp = pd.Timestamp.now(tz="UTC").isoformat()
+        ranked["fetched_at"] = stamp
+        members["fetched_at"] = stamp
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         log.error("Sector data fetch failed (%s); cache unchanged.", error)
@@ -105,6 +140,7 @@ def update_sector_data(filepath: Path = SECTORS_CSV) -> str | None:
         history = pd.DataFrame()
     archived = pd.concat([history, ranked], ignore_index=True) if not history.empty else ranked
     write_csv(archived, history_path)
+    write_csv(members, companies_path)
     write_csv(ranked, filepath)
 
     growing = int((ranked["earnings_growth_estimate_1y"] > 0).sum())
@@ -112,8 +148,16 @@ def update_sector_data(filepath: Path = SECTORS_CSV) -> str | None:
     return None
 
 
+def companies(filepath: Path = SECTOR_COMPANIES_CSV) -> pd.DataFrame:
+    """The constituents behind the cached industries; empty before the first refresh that wrote them."""
+    try:
+        return pd.read_csv(filepath)
+    except (OSError, ValueError):
+        return pd.DataFrame()
+
+
 def sector_performance(filepath: Path = SECTORS_CSV) -> pd.DataFrame:
-    """Return the cached top-N industries with their market cap and earnings growth."""
+    """The cached top industries, largest first, with their market cap and earnings growth."""
     filepath = Path(filepath)
     if time.time() - filepath.stat().st_mtime > SECTOR_MAX_CACHE_AGE_HOURS * 3600:
         raise ValueError("Industry estimate cache exceeds 96h")

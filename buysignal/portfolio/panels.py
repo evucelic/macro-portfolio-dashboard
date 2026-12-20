@@ -51,6 +51,7 @@ class Account:
     sources: list = field(default_factory=list)         # as-of words for the Valuation tab
     today: date = field(default_factory=date.today)
     notes: list = field(default_factory=list)
+    currencies: dict = field(default_factory=dict)      # {target listing not held yet: its quote currency}
 
 
 def _euros(value: float) -> str:
