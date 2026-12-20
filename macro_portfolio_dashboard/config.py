@@ -79,8 +79,11 @@ SECTOR_TOP_CONSTITUENTS = 8   # top-weighted companies per industry sampled for 
 # Sent to public data sources instead of python-requests' default, which some of them refuse.
 USER_AGENT = "macro-portfolio-dashboard/1.0"
 
+# The API host, not fred.stlouisfed.org: Akamai there refuses scripts and stalls datacenter IPs.
+# Needs FRED_API_KEY (free, fredaccount.stlouisfed.org/apikeys).
+FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+
 # Yield curve (#7): 10y-3m Treasury spread, context only
-FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"  # no API key needed
 YIELD_CURVE_SERIES = "T10Y3M"
 YIELD_CURVE_STEEP = 1.0            # bucket avg spread (pp) at/above this = supportive regime
 YIELD_CURVE_DEEP_INVERSION = -1.0  # two consecutive bucket avgs at/below this = deep inversion

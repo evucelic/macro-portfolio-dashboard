@@ -5,7 +5,7 @@ import logging
 import os
 from urllib.parse import quote
 
-SECRET_ENV = ("TELEGRAM_BOT_TOKEN", "IBKR_FLEX_TOKEN")
+SECRET_ENV = ("TELEGRAM_BOT_TOKEN", "IBKR_FLEX_TOKEN", "FRED_API_KEY")
 _MIN_LENGTH = 8  # a short value would blank out ordinary words
 
 

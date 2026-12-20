@@ -18,19 +18,14 @@ def _observation_dates():
     return pd.bdate_range("2026-06-01", periods=_TRADING_DAYS)
 
 
-def _fred_csv(series_id, value):
-    rows = "".join(f"{day.date()},{value}\n" for day in _observation_dates())
-    return f"observation_date,{series_id}\n{rows}"
+def _fred_observations(value):
+    return [{"date": str(day.date()), "value": str(value)} for day in _observation_dates()]
 
 
-def _fake_fred_get(url, params=None, timeout=None):
-    served = {
-        "T10Y3M": _fred_csv("T10Y3M", _CURVE),
-        "DGS2": _fred_csv("DGS2", _TWO_YEAR),
-        "DFF": _fred_csv("DFF", _FED_FUNDS),
-    }
+def _fake_fred_get(url, params=None, timeout=None, headers=None):
+    served = {"T10Y3M": _CURVE, "DGS2": _TWO_YEAR, "DFF": _FED_FUNDS}
     response = MagicMock()
-    response.text = served[params["id"]]
+    response.json.return_value = {"observations": _fred_observations(served[params["series_id"]])}
     return response
 
 

@@ -6,12 +6,14 @@ from macro_portfolio_dashboard.schedule.journal import RefreshJournal
 
 TOKEN = "123456789:AAFakeTelegramTokenForTestsOnly_abcdefg"
 FLEX = "987654321098765432109876"
+FRED = "abcdef0123456789abcdef0123456789"
 NOW = datetime(2026, 11, 17, 12, tzinfo=timezone.utc)
 
 
 def _secrets(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
     monkeypatch.setenv("IBKR_FLEX_TOKEN", FLEX)
+    monkeypatch.setenv("FRED_API_KEY", FRED)
 
 
 def test_tokens_are_redacted_as_written_and_as_encoded_in_a_url(monkeypatch):
@@ -19,6 +21,7 @@ def test_tokens_are_redacted_as_written_and_as_encoded_in_a_url(monkeypatch):
     assert FLEX not in redact(f"HTTPError: 500 for url: https://host/FlexWebService/SendRequest?t={FLEX}&q=1&v=3")
     assert redact(f"https://api.telegram.org/bot{TOKEN}/sendMessage") == "https://api.telegram.org/bot[redacted]/sendMessage"
     assert redact(TOKEN.replace(":", "%3A")) == "[redacted]"
+    assert FRED not in redact(f"Max retries exceeded with url: /fred/series/observations?series_id=BAA10Y&api_key={FRED}")
     monkeypatch.setenv("IBKR_FLEX_TOKEN", "")
     assert redact("nothing set") == "nothing set"  # an empty variable blanks nothing
 
@@ -43,4 +46,4 @@ def test_journal_errors_are_stored_redacted(monkeypatch, tmp_path):
 def test_the_browser_gets_no_credentials(monkeypatch):
     _secrets(monkeypatch)
     env = public_env()
-    assert "TELEGRAM_BOT_TOKEN" not in env and "IBKR_FLEX_TOKEN" not in env and "PATH" in env
+    assert not {"TELEGRAM_BOT_TOKEN", "IBKR_FLEX_TOKEN", "FRED_API_KEY"} & env.keys() and "PATH" in env

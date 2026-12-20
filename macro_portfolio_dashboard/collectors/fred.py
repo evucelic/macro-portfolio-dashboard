@@ -1,29 +1,45 @@
-"""FRED series download via fredgraph.csv, which needs no API key; blank observations are dropped."""
+"""FRED series from the official API; blank observations are dropped."""
 
 from __future__ import annotations
 
 import logging
 import math
+import os
 import random
 import time
-from io import StringIO
 
 import pandas as pd
 import requests
 
-from macro_portfolio_dashboard.config import FRED_GRAPH_CSV_URL, SCRAPE_BACKOFF_SEC, SCRAPE_RETRIES
+from macro_portfolio_dashboard.config import FRED_API_URL, SCRAPE_BACKOFF_SEC, SCRAPE_RETRIES, USER_AGENT
 
 log = logging.getLogger(__name__)
 
 
+def _observations(series_id: str) -> list[dict]:
+    key = os.environ.get("FRED_API_KEY", "")
+    if not key:
+        raise RuntimeError("FRED_API_KEY is not set")
+    try:
+        resp = requests.get(FRED_API_URL, timeout=60, headers={"User-Agent": USER_AGENT},
+                            params={"series_id": series_id, "api_key": key, "file_type": "json"})
+        resp.raise_for_status()
+        return resp.json()["observations"]
+    except requests.HTTPError as exc:
+        # The request URL carries the key, so the message is rebuilt without it; FRED's own message never echoes it.
+        try:
+            reason = exc.response.json().get("error_message", "")
+        except ValueError:
+            reason = ""
+        raise RuntimeError(f"FRED {series_id}: HTTP {exc.response.status_code} {reason}".rstrip()) from None
+    except requests.RequestException as exc:
+        raise RuntimeError(f"FRED {series_id}: {type(exc).__name__}") from None
+
+
 def fetch_series(series_id: str) -> pd.DataFrame:
     """Download a FRED series' full daily history as columns (date, value), ascending."""
-    resp = requests.get(FRED_GRAPH_CSV_URL, params={"id": series_id}, timeout=60)
-    resp.raise_for_status()
-    df = pd.read_csv(StringIO(resp.text), parse_dates=["observation_date"])
-    df = df.rename(columns={"observation_date": "date", series_id: "value"})
-    if not {"date", "value"}.issubset(df.columns):
-        raise ValueError(f"FRED {series_id}: missing columns")
+    df = pd.DataFrame(_observations(series_id), columns=["date", "value"])
+    df["date"] = pd.to_datetime(df["date"], format="%Y-%m-%d", errors="coerce")
     df["value"] = pd.to_numeric(df["value"].replace(".", float("nan")), errors="raise")
     df = df.dropna(subset=["value"])
     if df.empty or df.date.isna().any() or not df.value.map(math.isfinite).all():

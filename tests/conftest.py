@@ -13,6 +13,7 @@ def no_broker(monkeypatch):
     """The bot loads a local .env at import; a real IBKR token there must not reach any test."""
     for name in ("IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "IBKR_FLEX_TOKEN_EXPIRES"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FRED_API_KEY", "t" * 32)   # never a real key; FRED requests are faked
 
 
 @pytest.fixture(autouse=True)
