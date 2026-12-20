@@ -68,6 +68,9 @@ SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # share of the industry's weight that needs
 SECTOR_MAX_CACHE_AGE_HOURS = 96
 SECTOR_TOP_CONSTITUENTS = 8   # companies per industry
 
+# some sources refuse the default user agent of requests
+USER_AGENT = "macro-portfolio-dashboard/1.0"
+
 FRED_GRAPH_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 YIELD_CURVE_SERIES = "T10Y3M"
 YIELD_CURVE_STEEP = 1.0            # the curve counts as supportive from this average (pp)
