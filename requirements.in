@@ -10,5 +10,4 @@ openpyxl
 xlrd
 requests
 python-dotenv
-matplotlib
 pytest

@@ -9,7 +9,6 @@ import pytest
 from buysignal.collectors import entry
 from buysignal.signals import market_signal
 from buysignal.signals.base import SubSignal
-from buysignal.telegram_bot import render
 from buysignal.signals.buy_signal import assess
 
 NOW = pd.Timestamp('2026-11-05 02:02Z')  # Nov 4, 20:02 Chicago; user's end-of-day case
@@ -80,9 +79,7 @@ def test_total_provider_failure_keeps_cached_numbers_and_does_not_pass_stale_gat
         signal=market_signal.score()
     assert signal.score==pytest.approx(-.07) and not signal.passes
     assert assess([signal]).state=='incomplete'
-    text=render.signal_report(assess([signal]),[],NOW.to_pydatetime()).messages[0].text
-    assert '-7.0%' in text and 'Prices cached through 2026-11-03' in text
-    assert 'SPY -7.0% from 3-month high' in text and '❔ <b>Dip</b>' in text and 'line ' not in text and 'Nasdaq' in text
+    assert signal.metrics['stale']
 
 
 def test_retry_cooldown_prevents_multiple_full_attempts_during_outage(tmp_path):
@@ -104,10 +101,10 @@ def test_single_bad_peer_value_does_not_reject_valid_spy():
 
 def test_unknown_prices_do_not_clear_an_existing_watch(monkeypatch):
     from buysignal.telegram_bot import app
-    monkeypatch.setattr(app,'_state',app._State(start_time=NOW.to_pydatetime(),seen=app.pushes.Seen(alerting=True)))
+    monkeypatch.setattr(app,'_state',app._State(seen=app.pushes.Seen(alerting=True)))
     monkeypatch.setattr(app.config,'DAILY_REPORT_HOUR_CT',-1)
     monkeypatch.setattr(app.runner,'macro_journal',lambda:type('Journal',(),{'unreported_failures':lambda self,now:[]})())
-    report=patch.object(app.transport,'send_report')
+    report=patch.object(app.transport,'send')
     with report as sent:
         stale=SubSignal('market_dip',-.07,'flat','',metrics={'stale':True})
         app.handle_tick(assess([stale]),None,NOW.to_pydatetime())

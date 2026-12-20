@@ -182,33 +182,6 @@ def eurusd(store, *, now=None, refresh=True):
     return float(series.iloc[-1]), series.index[-1].date().isoformat(), old
 
 
-REAL_YIELD_SERIES = 'DFII10'  # 10-year US Treasury inflation-protected yield, daily, from FRED
-
-
-def real_yield(store, *, now=None, refresh=True):
-    """(yield as a fraction, observation date, stale): what a 10-year inflation-protected Treasury pays."""
-    from buysignal.collectors.fred import fetch_series
-    now = _utc(now)
-    with _LOCK:
-        cached = store.quote(REAL_YIELD_SERIES)
-        age = (now - pd.Timestamp(cached['retrieved_at'])).total_seconds() if cached else None
-        if cached and (not refresh or 0 <= age < _DAILY_TTL_SEC):
-            return cached['value'], cached['date'], False
-        if not refresh:
-            return None, None, True
-    try:
-        latest = fetch_series(REAL_YIELD_SERIES).iloc[-1]
-        if not -.05 < latest.value / 100 < .15:
-            raise ValueError('Implausible real yield')
-        payload = {'retrieved_at': now.isoformat(), 'value': float(latest.value) / 100, 'date': latest.date.date().isoformat()}
-        with _LOCK:
-            store.save_quote(REAL_YIELD_SERIES, payload)
-        return payload['value'], payload['date'], False
-    except Exception as exc:
-        log.warning('Real yield failed (%s)', type(exc).__name__)
-        return (cached['value'], cached['date'], True) if cached else (None, None, True)
-
-
 def eurusd_history(store, *, now=None, refresh=True):
     """(dollars per euro by day at the ECB reference rate, stale) for converting dollar closes day by day.
 

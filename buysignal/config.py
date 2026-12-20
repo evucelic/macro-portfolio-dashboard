@@ -19,9 +19,6 @@ MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
 CREDIT_CSV = DATA_DIR / "creditbaa.csv"  # Baa spread (credit.csv is a different series)
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
 CHECKLIST_LOG = DATA_DIR / "checklistlog.jsonl"  # append-only, one line per NYSE session
-VALUATIONS_CSV = DATA_DIR / "valuations.csv"
-CAPE_CSV = DATA_DIR / "cape.csv"  # Shiller's monthly CAPE and excess CAPE yield
-SHILLER_DATA_URL = "https://shillerdata.com/"
 CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # latest Selenium session only, for "Chrome instance exited"
 REFRESH_JOURNAL_JSON = DATA_DIR / "buysignal.schedule.journal.json"  # how each macro collector is doing
 
@@ -105,41 +102,14 @@ CREDIT_STRESS_WINDOW = 2520        # about 10 years of sessions
 CREDIT_STRESS_MIN_OBS = 1260       # fewer than about 5 years cannot define "stressed"
 CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # calendar-day tolerance for weekends/holidays
 
-# MSCI forward P/E behind each ETF (collectors/valuations.py)
-OPPORTUNITY_SEGMENTS = {
-    "sp500": {
-        "label": "MSCI USA",
-        "msci_code": "984000",
-        "etf": "VUAA",  # S&P 500; MSCI USA is the closest index MSCI publishes ratios for
-    },
-    "world_small_value": {
-        "label": "World SC Value",
-        "msci_code": "139549",  # MSCI World Small Cap Value Weighted, closest index to AVWS
-        "etf": "AVWS",
-    },
-    "europe": {
-        "label": "Europe",
-        "msci_code": "990500",
-        "etf": "VWCG",  # FTSE Developed Europe; MSCI Europe is the valuation proxy
-    },
-}
-MSCI_INDEX_URL = "https://www.msci.com/indexes/index/{code}"
-MSCI_PAGE_LOAD_TIMEOUT_SEC = 60
-MSCI_RENDER_WAIT_SEC = 15            # JS challenge + SPA render time before reading the page
-
 # Runner cadence
 # Two ticks: spares a rate-limited source without losing a day to a transient failure.
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
 TICK_INTERVAL_SEC = 3600  # 1h between ticks in --loop mode
 DAILY_REPORT_HOUR_CT = 20  # 8pm Central: forced macro refresh and the session's checklist log line
-REVIEW_HOUR_LOCAL = 20  # week review on Sunday, month review on the 1st, in TELEGRAM_TIMEZONE
-PUSH_CONFIRM_SEC = 2 * 3600  # a watch or count change must hold this long before it is pushed
+PUSH_CONFIRM_SEC = 2 * 3600  # a crossing must hold this long before it is pushed
 
 # Resource and fetch budgets (overridable on small deployments)
 LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))
 YAHOO_TIMEOUT_SEC = 20
-TELEGRAM_CHARTS = os.environ.get("TELEGRAM_CHARTS", "1") != "0"
-# 150 DPI on the 6-inch canvas is 900 px wide: sharp on a phone without Telegram upscaling it.
-TELEGRAM_CHART_DPI = int(os.environ.get("TELEGRAM_CHART_DPI", "150"))
-CHART_CACHE_MAX_BYTES = int(os.environ.get("CHART_CACHE_MAX_MB", "8")) * 1024 * 1024
 CHROME_VERBOSE_LOG = os.environ.get("CHROME_VERBOSE_LOG", "0") == "1"

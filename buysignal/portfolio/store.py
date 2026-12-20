@@ -34,10 +34,7 @@ class PortfolioStore:
             db.execute('PRAGMA journal_mode=WAL')
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS quotes (symbol TEXT PRIMARY KEY, payload TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS notifications (
-                    exchange TEXT NOT NULL, session_date TEXT NOT NULL, sent_at TEXT NOT NULL,
-                    PRIMARY KEY (exchange,session_date)
-                );
+                DROP TABLE IF EXISTS notifications;
                 CREATE TABLE IF NOT EXISTS targets (symbol TEXT PRIMARY KEY, weight TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS fees (name TEXT PRIMARY KEY, minimum TEXT NOT NULL, percent TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS positions (symbol TEXT PRIMARY KEY, payload TEXT NOT NULL);
@@ -167,7 +164,7 @@ class PortfolioStore:
                                 for p in positions.values())
 
     def targets(self):
-        """The chosen mix as {symbol or CASH: share of everything in the account}; empty until /target sets one.
+        """The chosen mix as {symbol or CASH: share of everything in the account}; empty until the dashboard sets one.
         A listing not held yet is named by its Yahoo symbol until a statement shows it."""
         with self.connection() as db:
             return {instruments.held_key(row['symbol']): float(Decimal(row['weight']) / 100) for row in db.execute('SELECT * FROM targets')}
@@ -188,18 +185,9 @@ class PortfolioStore:
         return self.targets()
 
     def fees(self):
-        """{listing symbol or 'FX': (minimum per order, share of the order value)} as set by /fees."""
+        """{listing symbol or 'FX': (minimum per order, share of the order value)}: overrides of IBKR's tiered rates."""
         with self.connection() as db:
             return {row['name']: (float(row['minimum']), float(Decimal(row['percent']) / 100)) for row in db.execute('SELECT * FROM fees')}
-
-    def set_fee(self, name, minimum, percent):
-        name = 'FX' if name.upper() == 'FX' else instruments.resolve(name).symbol
-        minimum, percent = number(minimum, positive=False), number(percent, positive=False)
-        if percent > 5:
-            raise ValueError('The percentage is per order, for example 0.05.')
-        with self.connection() as db:
-            db.execute('INSERT OR REPLACE INTO fees VALUES (?,?,?)', (name, str(minimum), str(percent)))
-        return name
 
     def quote(self, symbol):
         with self.connection() as db:
@@ -209,16 +197,6 @@ class PortfolioStore:
     def save_quote(self, symbol, payload):
         with self.connection() as db:
             db.execute('INSERT OR REPLACE INTO quotes VALUES (?,?)', (symbol, json.dumps(payload, allow_nan=False)))
-
-    def delivered(self, exchange, session_date):
-        with self.connection() as db:
-            return db.execute('SELECT 1 FROM notifications WHERE exchange=? AND session_date=?',
-                              (exchange, session_date)).fetchone() is not None
-
-    def mark_delivered(self, sessions, now):
-        with self.connection() as db:
-            db.executemany('INSERT OR IGNORE INTO notifications VALUES (?,?,?)',
-                           [(s.exchange, str(s.session_date), now.isoformat()) for s in sessions])
 
     def goals(self):
         """The owner's goals, first claim first."""
@@ -259,12 +237,3 @@ class PortfolioStore:
             wanted = [n for n in names if any(n.lower() == x.lower() for x in listed)]
             rest = [x for x in listed if all(x.lower() != n.lower() for n in wanted)]
             db.executemany('UPDATE goals SET rank=? WHERE name=?', [(i, n) for i, n in enumerate([*wanted, *rest])])
-
-    def setting(self, key, default=None):
-        with self.connection() as db:
-            row = db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
-        return json.loads(row[0]) if row else default
-
-    def set_setting(self, key, value) -> None:
-        with self.connection() as db:
-            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', (key, json.dumps(value, allow_nan=False)))

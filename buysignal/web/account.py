@@ -11,7 +11,7 @@ import os
 import pandas as pd
 
 from buysignal import config
-from buysignal.portfolio import panels, plan, quotes
+from buysignal.portfolio import account as acct, plan, quotes
 from buysignal.web import watch
 
 STATUS = config.DATA_DIR / "web" / "status.json"
@@ -33,7 +33,7 @@ def status() -> dict:
         return {}
 
 
-def read(store, now: datetime | None = None) -> panels.Account:
+def read(store, now: datetime | None = None) -> acct.Account:
     now = now or datetime.now(timezone.utc)
     listed = quotes.all_quotes(store, now=now, refresh=False)
     eurusd, _, _ = quotes.eurusd(store, now=now, refresh=False)
@@ -54,7 +54,7 @@ def read(store, now: datetime | None = None) -> panels.Account:
         price, currency = watch.listing(store, symbol)
         if price is not None:
             prices[symbol], currencies[symbol] = price, currency
-    return panels.Account(
+    return acct.Account(
         positions=positions, holdings=store.holdings(), cash=store.cash(), nav=store.nav(), deposits=store.deposits(),
         trades=store.trades(), meta=store.account(), targets=store.targets(), prices=prices,
         quotes=listed, eurusd=eurusd, closes=closes, eurusd_history=history, benchmarks=benchmarks,

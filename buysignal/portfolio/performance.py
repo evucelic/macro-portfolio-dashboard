@@ -1,13 +1,10 @@
 """Return arithmetic on series handed in: money view, time-weighted return, benchmarks and risk."""
 from __future__ import annotations
 
-import math
 
 import numpy as np
 import pandas as pd
 
-TRADING_DAYS = 252
-MIN_RISK_SESSIONS = 60   # fewer common sessions than this say little about volatility or correlation
 
 
 def flows(deposits, index: pd.DatetimeIndex) -> pd.Series:
@@ -67,100 +64,13 @@ def same_deposits_in_mix(closes: dict[str, pd.Series], weights: dict[str, float]
     return value.dropna()
 
 
-def money_weighted(flows_in: list[tuple], final_value: float, final_day) -> float | None:
-    """The investor's own return: the rate that grows every flow into the final value.
-
-    Per year from one year on, else over the period.
-    """
-    flows_in = [(pd.Timestamp(day), float(amount)) for day, amount in flows_in if amount]
-    end = pd.Timestamp(final_day)
-    if not flows_in or final_value <= 0:
-        return None
-    first = min(day for day, _ in flows_in)
-    days = (end - first).days
-    if days <= 0:
-        return None
-
-    def surplus(rate):
-        return sum(amount * (1 + rate) ** ((end - day).days / 365.25) for day, amount in flows_in) - final_value
-    low, high = -.99, 10.
-    if surplus(low) * surplus(high) > 0:
-        return None
-    for _ in range(100):
-        middle = (low + high) / 2
-        if surplus(low) * surplus(middle) <= 0:
-            high = middle
-        else:
-            low = middle
-    yearly = (low + high) / 2
-    return yearly if days >= 365 else (1 + yearly) ** (days / 365.25) - 1
-
-
 def drawdown(cumulative: pd.Series) -> pd.Series:
     wealth = 1 + cumulative
     return wealth / wealth.cummax() - 1
 
 
-def volatility(cumulative: pd.Series) -> float | None:
-    """Yearly standard deviation of daily returns; None with fewer than 40 days."""
-    daily = (1 + cumulative).pct_change().dropna()
-    return float(daily.std() * math.sqrt(TRADING_DAYS)) if len(daily) >= 40 else None
-
-
 def window(series: pd.Series, start) -> pd.Series:
     return series[series.index >= start]
-
-
-def rebase(cumulative: pd.Series) -> pd.Series:
-    """A cumulative return restarted at zero on the series' first day (for a chosen range)."""
-    if cumulative.empty:
-        return cumulative
-    return (1 + cumulative) / (1 + cumulative.iloc[0]) - 1
-
-
-def max_drawdown(cumulative: pd.Series) -> float | None:
-    if len(cumulative) < 2:
-        return None
-    wealth = 1 + cumulative
-    return float((wealth / wealth.cummax() - 1).min())
-
-
-def annualised(cumulative: pd.Series) -> float | None:
-    """Yearly rate of a cumulative return; None under a year, where it would only magnify noise."""
-    if len(cumulative) < 2:
-        return None
-    days = (cumulative.index[-1] - cumulative.index[0]).days
-    if days < 365:
-        return None
-    return float((1 + cumulative.iloc[-1]) ** (365.25 / days) - 1)
-
-
-def risk(closes_eur: dict[str, pd.Series], values: dict[str, float]) -> dict | None:
-    """Each holding's share of the money and of the portfolio's variance, over the last year in euros.
-
-    Risk share = weight x covariance with the whole / the whole's variance; effective bets = 1 / sum(share^2).
-    """
-    symbols = [s for s in values if s in closes_eur and values[s] > 0]
-    if len(symbols) < 1:
-        return None
-    frame = pd.DataFrame({s: closes_eur[s] for s in symbols}).dropna().tail(TRADING_DAYS + 1)
-    returns = frame.pct_change().dropna()
-    if len(returns) < MIN_RISK_SESSIONS:
-        return None
-    total = sum(values[s] for s in symbols)
-    weights = np.array([values[s] / total for s in symbols])
-    cov = returns.cov().to_numpy() * TRADING_DAYS
-    variance = float(weights @ cov @ weights)
-    if variance <= 0:
-        return None
-    share = weights * (cov @ weights) / variance
-    vol = np.sqrt(np.diag(cov))
-    return {
-        "symbols": symbols, "weights": dict(zip(symbols, weights.tolist())), "risk": dict(zip(symbols, share.tolist())),
-        "volatility": dict(zip(symbols, vol.tolist())), "portfolio_volatility": math.sqrt(variance),
-        "correlation": returns.corr(), "effective_bets": float(1 / (share ** 2).sum()) if (share ** 2).sum() else None,
-        "sessions": len(returns), "since": returns.index[0],
-    }
 
 
 def in_euros(closes: pd.Series, currency: str, eurusd: pd.Series | None) -> pd.Series | None:

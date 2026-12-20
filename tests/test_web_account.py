@@ -7,7 +7,7 @@ import pytest
 from buysignal.portfolio import instruments, plan
 from buysignal.portfolio.store import PortfolioStore
 from buysignal.web import account as web_account, watch
-from tests.test_portfolio_panels import STATEMENT
+from tests.accounts import STATEMENT
 
 NOW = datetime(2026, 11, 18, 7, tzinfo=timezone.utc)
 

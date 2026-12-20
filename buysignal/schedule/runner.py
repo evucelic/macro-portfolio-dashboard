@@ -39,15 +39,14 @@ class MacroCollector:
 
 
 def _macro_collectors() -> list[MacroCollector]:
-    """Collectors in run order, cheapest first, so a browser that won't start costs only the two that need it."""
+    """Collectors in run order, cheapest first, so a browser that won't start costs only FedWatch, which needs it."""
     from buysignal.broker import sync
-    from buysignal.collectors import cape, credit, fed_rate, margin_debt, sectors, valuations, vix_history, yield_curve
+    from buysignal.collectors import credit, fed_rate, margin_debt, sectors, vix_history, yield_curve
 
     return [
         MacroCollector("credit", credit.update_credit_data, credit.demands_refresh),
         MacroCollector("yield_curve", yield_curve.update_yield_curve_data, yield_curve.demands_refresh),
         MacroCollector("vix_history", vix_history.update_vix_history),
-        MacroCollector("cape", cape.update_cape_data, cape.demands_refresh),
         MacroCollector("sector", sectors.update_sector_data, sectors.demands_refresh),
         MacroCollector(
             "margin_debt",
@@ -55,7 +54,6 @@ def _macro_collectors() -> list[MacroCollector]:
             margin_debt.demands_refresh,
         ),
         MacroCollector("fed_rate", fed_rate.update_fed_rate_data, fed_rate.demands_refresh),
-        MacroCollector("valuations", valuations.update_valuations_data),
         *([MacroCollector(sync.NAME, sync.update, sync.demands_refresh),
            MacroCollector(sync.HISTORY, sync.backfill, sync.history_due)] if sync.configured() else []),
     ]

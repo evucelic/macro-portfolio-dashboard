@@ -31,7 +31,7 @@ class Refreshable(Protocol):
 
 @dataclass(frozen=True)
 class CollectorStatus:
-    """One collector's last attempt, as /status renders it."""
+    """One collector's last attempt."""
 
     name: str
     attempted_at: datetime | None
@@ -53,7 +53,7 @@ class RefreshJournal:
     def __init__(self, path: Path | str, backoff: timedelta = REFRESH_RETRY_BACKOFF):
         self._path = Path(path)
         self._backoff = backoff
-        self._lock = threading.Lock()  # /refresh runs on the Telegram thread, ticks on the main one
+        self._lock = threading.Lock()  # account reads run on the dashboard thread, ticks on the main one
         self._entries = self._load()
 
     def due(self, collector: Refreshable, now: datetime) -> bool:

@@ -1,11 +1,9 @@
-"""Tests for collectors/*.py: cache read/write/merge logic and freshness gating, fully offline.
+"""Tests for collectors/*.py: cache read/write/merge logic and refresh gating, fully offline.
 
 Selenium/live-network scraping (collectors/fed_rate.py's browser-driving code) isn't
 meaningfully unit-testable and is scoped out: only its pure-logic helpers are covered here.
 """
 
-from contextlib import contextmanager
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -14,25 +12,8 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from buysignal.collectors import chrome, fed_rate, fred, margin_debt, sectors, valuations, yield_curve
+from buysignal.collectors import chrome, fed_rate, fred, margin_debt, sectors, yield_curve
 from buysignal.collectors import vix as vix_mod
-from buysignal.collectors.freshness import last_modified
-
-# freshness
-
-
-def test_last_modified_missing_file(tmp_path):
-    assert last_modified(tmp_path / "nope.csv") is None
-
-
-def test_last_modified_returns_aware_utc_datetime(tmp_path):
-    f = tmp_path / "x.csv"
-    f.write_text("x")
-    result = last_modified(f)
-    assert result is not None
-    assert result.tzinfo is not None
-    assert abs((datetime.now(result.tzinfo) - result).total_seconds()) < 5
-
 
 # collectors/vix.py
 
@@ -474,105 +455,6 @@ def test_yield_curve_demands_refresh_when_the_cache_is_truncated(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     path.write_text("")
     assert yield_curve.demands_refresh(path) is True
-
-
-# collectors/valuations.py (non-Selenium logic only, like fed_rate)
-
-@contextmanager
-def _driver(page_load_timeout):
-    yield MagicMock()
-
-
-def _fake_chrome():
-    """Stand in for the real browser session; _fetch_index_metrics is patched alongside it."""
-    return patch("buysignal.collectors.valuations.chrome_session", _driver)
-
-
-# Body text as Selenium reads it off a rendered MSCI index page (abridged).
-_MSCI_BODY = (
-    "MSCI World Small Cap Index\n"
-    "Performance as of August 21, 2026\n"
-    "Key facts\n"
-    "Div Yld (%)\n1.94\n"
-    "P/E\n26.68\n"
-    "P/E Fwd\n16.29\n"
-    "P/BV\n2.11\n"
-    "Number of constituents\n3,877\n"
-)
-
-
-def test_parse_metrics_extracts_both_ratios_and_asof():
-    trailing, fwd, asof = valuations._parse_metrics(_MSCI_BODY)
-    assert trailing == pytest.approx(26.68)
-    assert fwd == pytest.approx(16.29)
-    assert asof == "August 21, 2026"
-
-
-def test_parse_metrics_handles_thousands_separators():
-    body = _MSCI_BODY.replace("26.68", "1,026.68")
-    trailing, _, _ = valuations._parse_metrics(body)
-    assert trailing == pytest.approx(1026.68)
-
-
-def test_parse_metrics_raises_on_challenge_page():
-    with pytest.raises(ValueError):
-        valuations._parse_metrics("Challenge Validation\nPlease wait...")
-
-
-def test_update_valuations_appends_one_row_per_segment_per_day(tmp_path):
-    path = tmp_path / "valuations.csv"
-    with _fake_chrome(), patch(
-        "buysignal.collectors.valuations._fetch_index_metrics", return_value=(26.68, 16.29, "July 31, 2026")
-    ), patch("buysignal.collectors.valuations.time.sleep"):
-        assert valuations.update_valuations_data(path) is None
-        assert valuations.update_valuations_data(path) is None
-    history = valuations.valuations_history(path)
-    assert len(history) == len(valuations.OPPORTUNITY_SEGMENTS)
-    assert set(history["segment"]) == set(valuations.OPPORTUNITY_SEGMENTS)
-    assert (history["asof"] == "July 31, 2026").all()
-
-
-def test_update_valuations_partial_failure_writes_the_rest(tmp_path):
-    path = tmp_path / "valuations.csv"
-    small_code = valuations.OPPORTUNITY_SEGMENTS["world_small_value"]["msci_code"]
-
-    def flaky_metrics(driver, msci_code):
-        if msci_code == small_code:
-            raise ValueError("P/E metrics not found on page")
-        return 20.0, 15.0, "July 31, 2026"
-
-    with _fake_chrome(), patch(
-        "buysignal.collectors.valuations._fetch_index_metrics", side_effect=flaky_metrics
-    ), patch("buysignal.collectors.valuations.time.sleep"):
-        error = valuations.update_valuations_data(path)
-    assert "world_small_value" in error
-    assert "not found" in error
-    history = valuations.valuations_history(path)
-    assert len(history) == len(valuations.OPPORTUNITY_SEGMENTS) - 1
-    assert "world_small_value" not in set(history["segment"])
-
-
-def test_the_latest_forward_pe_is_read_for_each_etf(tmp_path):
-    path = tmp_path / "valuations.csv"
-    pd.DataFrame([["2026-10-02", "sp500", 21.0, 26.0, "September 30, 2026"],
-                  ["2026-11-02", "sp500", 20.4, 25.0, "October 31, 2026"],
-                  ["2026-11-02", "europe", 15.0, 18.0, "October 31, 2026"]],
-                 columns=["date", "segment", "fwd_pe", "trailing_pe", "asof"]).to_csv(path, index=False)
-
-    rows, asof = valuations.latest_forward_pe(path)
-
-    assert rows == [("VUAA", 20.4), ("VWCG", 15.0)] and asof == "October 31, 2026"
-
-
-def test_update_valuations_webdriver_failure_returns_error(tmp_path):
-    path = tmp_path / "valuations.csv"
-    with patch("buysignal.collectors.valuations.chrome_session", side_effect=RuntimeError("no chrome")), patch(
-        "buysignal.collectors.valuations.time.sleep"
-    ):
-        error = valuations.update_valuations_data(path)
-    assert "webdriver" in error
-    assert "no chrome" in error
-    assert not path.exists()
 
 
 # collectors/chrome.py

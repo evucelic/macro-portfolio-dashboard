@@ -1,7 +1,8 @@
 """What the bot does for the dashboard, which runs in its own container: keep the caches it reads warm,
-collect headlines, give it the key to check launches with, put it on the chat's menu button and keep a pinned glance.
+collect headlines, give it the key to check launches with, put it on the chat's menu button, and send the
+daily close and the reviews, each with a button to the tab it concerns.
 
-Off unless DASHBOARD_URL is set. No commands: the menu button opens the app.
+Off unless DASHBOARD_URL is set.
 """
 from __future__ import annotations
 
@@ -10,19 +11,20 @@ import json
 import logging
 import os
 import threading
+from zoneinfo import ZoneInfo
 
 from buysignal import config
 from buysignal.collectors import headlines
+from buysignal.schedule import market_hours
 from buysignal.signals import buy_signal
-from buysignal.telegram_bot import transport
-from buysignal.telegram_bot.render import esc
+from buysignal.telegram_bot import digest, transport
 from buysignal.web import account as web_account, api as web_api, auth, watch
 
 log = logging.getLogger(__name__)
-GLANCE_FILE = config.DATA_DIR / "web" / "glance.json"
+DIGEST_FILE = config.DATA_DIR / "web" / "digest.json"
 HEADLINE_EVERY = 10 * 60
 WARM_EVERY = 15 * 60
-GLANCE_EVERY = 60 * 60
+DIGEST_EVERY = 5 * 60
 
 _stop = threading.Event()
 _api: web_api.Api | None = None
@@ -36,61 +38,69 @@ def enabled() -> bool:
     return bool(url())
 
 
-def open_button(text: str = "Open") -> dict:
-    return {"inline_keyboard": [[{"text": text, "web_app": {"url": url() + "/"}}]]}
+def local_zone() -> ZoneInfo:
+    return ZoneInfo(os.environ.get("TELEGRAM_TIMEZONE", "Europe/Zagreb"))
 
 
-def glance_text(g: dict, news: list[dict]) -> str:
-    def pct(v):
-        return "—" if v is None else f"{'▲' if v >= 0 else '▼'}{abs(v) * 100:.1f}%"
-    lines = []
-    if g.get("total") is not None:
-        lines.append(f"<b>€{g['total']:,.0f}</b> · week {pct(g.get('week'))} · YTD {pct(g.get('ytd'))}")
-    if g.get("goal"):
-        lines.append(f"{esc(g['goal']['name'])} {g['goal']['funded'] * 100:.0f}% funded")
-    if g.get("next_free"):
-        nf = g["next_free"]
-        lines.append(f"Tax-free next: {nf['day']} · {esc(nf['symbol'])} €{nf['gain']:,.0f} gain")
-    if g.get("move"):
-        m = g["move"]
-        lines.append(f"{esc(m['name'])} {m['r'] * 100:+.1f}% on {m['t']} ({m['z']:+.1f}σ)")
-    for item in news[:2]:
-        lines.append("• " + esc(item["title"][:110]))
-    stamp = datetime.now(timezone.utc).strftime("%d %b %H:%M UTC")
-    return "\n".join(lines or ["Dashboard"]) + f"\n<i>{stamp}</i>"
+def open_button(view: str = "home") -> dict | None:
+    """Telegram signs a fresh launch for each tap, so the button never meets the six-hour limit."""
+    if not enabled():
+        return None
+    return {"inline_keyboard": [[{"text": "Open", "web_app": {"url": url() + "/" + ("" if view == "home" else "?view=" + view)}}]]}
 
 
-def recent_news(hours: int = 48) -> list[dict]:
-    now = datetime.now(timezone.utc)
+def _load_state() -> dict:
     try:
-        items = headlines.between(now - timedelta(hours=hours), now + timedelta(minutes=5), max_tier=1)
-    except Exception:
-        return []
-    return list(reversed(items))
+        return json.loads(DIGEST_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
 
 
-def update_glance() -> None:
-    """Edit the pinned glance message; send and pin a new one if it is gone."""
+def _save_state(state: dict) -> None:
+    DIGEST_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temp = DIGEST_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(state))
+    os.replace(temp, DIGEST_FILE)
+
+
+def _trading(home: dict, today) -> bool:
+    priced = (home.get("portfolio") or {}).get("priced")
+    return priced == today.isoformat() or market_hours.is_session_day(today)
+
+
+def send_digests(now: datetime | None = None) -> None:
+    """The close once per trading day, the reviews when due; state is kept only for what was delivered."""
     if _api is None:
         return
+    local = (now or datetime.now(timezone.utc)).astimezone(local_zone())
+    today = local.date()
+    state = _load_state()
+    want_close = digest.close_due(local, state.get("close"))
+    periods = digest.reviews_due(local, state.get("reviews") or {})
+    if not want_close and not periods:
+        return
     _api.forget()
-    text = glance_text(_api.glance(), recent_news())
-    state = {}
-    try:
-        state = json.loads(GLANCE_FILE.read_text())
-    except (OSError, ValueError):
-        pass
-    payload = {"chat_id": transport.chat_id(), "text": text, "parse_mode": "HTML", "reply_markup": open_button(),
-               "disable_web_page_preview": True}
-    if state.get("message_id"):
-        result = transport._post("editMessageText", json={**payload, "message_id": state["message_id"]}, return_result=True)
-        if result and not (isinstance(result, dict) and result.get("missing")):
-            return
-    result = transport._post("sendMessage", json={**payload, "disable_notification": True}, return_result=True)
-    if isinstance(result, dict) and result.get("message_id"):
-        transport._post("pinChatMessage", json={"chat_id": transport.chat_id(), "message_id": result["message_id"],
-                                                "disable_notification": True})
-        GLANCE_FILE.write_text(json.dumps({"message_id": result["message_id"]}))
+    home = _api.home({})
+    result = buy_signal.compute_signal(allow_refresh=False)
+    if want_close and not _trading(home, today):
+        state["close"] = today.isoformat()
+        _save_state(state)
+    elif want_close:
+        found = digest.events(home, today)
+        announced = set(state.get("events") or [])
+        new = [event for event in found if event.key not in announced]
+        text = digest.close(home, result, new, today)
+        if transport.send(text, open_button(new[0].view if new else "home"), silent=not new):
+            state.update(close=today.isoformat(), events=sorted(event.key for event in found))
+            _save_state(state)
+    for period in periods:
+        account = _api.account()
+        holdings = _api._mix_closes(account) if account is not None and account.positions else None
+        cutoff = today if period == "week" else today - timedelta(days=1)
+        text = digest.review(result, holdings, (home.get("portfolio") or {}).get("total"), period, cutoff)
+        if text is None or transport.send(text, open_button("markets" if holdings is None else "portfolio")):
+            state["reviews"] = {**(state.get("reviews") or {}), period: today.isoformat()}
+            _save_state(state)
 
 
 def _loop(every: int, job, name: str) -> None:
@@ -111,6 +121,7 @@ def start(store, account) -> None:
         log.info("Dashboard off: DASHBOARD_URL not set")
         return
     auth.write_key(os.environ.get("TELEGRAM_BOT_TOKEN", ""))
+    transport.clear_commands()
     transport._post("setChatMenuButton", json={"chat_id": transport.chat_id(),
                                                 "menu_button": {"type": "web_app", "text": "Dashboard", "web_app": {"url": url() + "/"}}})
 
@@ -123,8 +134,7 @@ def start(store, account) -> None:
                        checklist=lambda: buy_signal.compute_signal(allow_refresh=False))
     _loop(HEADLINE_EVERY, headlines.collect, "headlines")
     _loop(WARM_EVERY, warm, "dashboard-warm")
-    if os.environ.get("GLANCE_ENABLED", "1") != "0":
-        _loop(GLANCE_EVERY, update_glance, "glance")
+    _loop(DIGEST_EVERY, send_digests, "digests")
 
 
 def stop() -> None:

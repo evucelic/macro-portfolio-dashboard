@@ -7,14 +7,13 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
-import math
 
 import pandas as pd
 import pandas_market_calendars as mcal
 
 WINDOW = 60          # sessions of past volatility a move is measured against
 MIN_WINDOW = 20
-NOTABLE, LABEL = 2., 3.   # |z| from which a move is worth a look, and from which it always gets a label
+NOTABLE = 2.   # |z| from which a move is worth a look
 
 
 def zscores(closes: pd.Series, window: int = WINDOW) -> pd.DataFrame:
@@ -31,21 +30,6 @@ def zscores(closes: pd.Series, window: int = WINDOW) -> pd.DataFrame:
 def notable(closes: pd.Series, threshold: float = NOTABLE, window: int = WINDOW) -> pd.DataFrame:
     frame = zscores(closes, window)
     return frame[frame["z"].abs() >= threshold]
-
-
-def period_moves(closes: pd.Series, freq: str = "W-FRI", window: int = WINDOW) -> pd.DataFrame:
-    """Each week or month: its return, its size against daily volatility scaled by √sessions, and its largest day."""
-    frame = zscores(closes, window)
-    rows = []
-    for end, group in frame.groupby(pd.Grouper(freq=freq)):
-        if group.empty:
-            continue
-        total = float((1 + group["return"]).prod() - 1)
-        sigma = float(group["sigma"].iloc[0]) * math.sqrt(len(group))
-        biggest = group["z"].abs().idxmax()
-        rows.append({"end": end, "sessions": len(group), "return": total, "z": total / sigma if sigma else None,
-                     "largest_day": biggest, "largest_z": float(group.loc[biggest, "z"])})
-    return pd.DataFrame(rows).set_index("end") if rows else pd.DataFrame()
 
 
 @lru_cache(maxsize=8)
@@ -68,8 +52,3 @@ def first_close_after(moment: datetime, calendar: str) -> date | None:
     later = closes[closes > pd.Timestamp(moment).tz_convert("UTC")]
     return later.index[0].date() if len(later) else None
 
-
-def reaches(moment: datetime, session: date, calendar: str) -> bool:
-    """Whether an event at `moment` could have moved `session`'s close: it is that close or later only if not."""
-    first = first_close_after(moment, calendar)
-    return first is not None and first == session

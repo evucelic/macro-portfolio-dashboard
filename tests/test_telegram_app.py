@@ -1,34 +1,20 @@
-"""Tests for telegram_bot/app.py: what the bot decides, remembers and replies.
-
-The rendering it delegates to is covered in test_telegram_render.py; what's checked here is
-the decision - whether an alert edge was crossed, whether the daily report is due, which
-command ran, and what reached the transport.
-"""
+"""Tests for telegram_bot/app.py: whether a line was crossed, whether the evening refresh is due,
+and what reached the transport."""
 
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 
-from buysignal.portfolio.store import PortfolioStore
 from buysignal.schedule.journal import RefreshJournal
 from buysignal.telegram_bot import app
-from buysignal.telegram_bot.messages import Report
-
-def _text(reply):
-    return "\n".join(m.text for m in reply.messages) if isinstance(reply, Report) else reply
-
-
 
 @pytest.fixture(autouse=True)
 def reset_state(monkeypatch, tmp_path):
     """Reset the module-level state, disable the daily report by default, and keep the refresh
     journal on tmp_path so no test reads or writes the real one.
     """
-    app._state = app._State(start_time=datetime.now(timezone.utc))
-    monkeypatch.setattr(app, "_snapshot_store", app.SnapshotStore(tmp_path / "reports"))
+    app._state = app._State()
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", -1)
-    monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 24)
     monkeypatch.setattr(app.config, "PUSH_CONFIRM_SEC", 0)
     journal = RefreshJournal(tmp_path / "buysignal.schedule.journal.json")
     monkeypatch.setattr(app.runner, "macro_journal", lambda: journal)
@@ -40,7 +26,7 @@ def reset_state(monkeypatch, tmp_path):
 def sent(monkeypatch):
     """Everything the app hands to the transport, in order, all of it delivered."""
     messages = []
-    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: messages.append(text) or True)
+    monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: messages.append(text) or True)
     return messages
 
 
@@ -48,7 +34,7 @@ def sent(monkeypatch):
 def undeliverable(monkeypatch):
     """A transport that swallows everything, the way it does when Telegram is unreachable."""
     attempts = []
-    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: attempts.append(text) and False)
+    monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: attempts.append(text) and False)
     return attempts
 
 
@@ -74,14 +60,14 @@ def test_handle_tick_alert_edge_triggering(monkeypatch, sent, make_subsignal, ma
 
     app.handle_tick(alerting, None)
     assert len(sent) == 1
-    assert "Watch trigger active" in sent[0]
+    assert "Past the line" in sent[0]
 
     app.handle_tick(alerting, None)
     assert len(sent) == 1  # no repeat while sustained
 
     app.handle_tick(not_alerting, None)
     assert len(sent) == 2
-    assert "cleared" in sent[-1].lower()
+    assert "Back inside the line" in sent[-1]
 
 
 def _fear(state, score):
@@ -96,27 +82,27 @@ def test_high_fear_gets_its_own_push_once_a_day(monkeypatch, sent):
     elevated, high, calm = _fear("soft", 25.), _fear("strong", 32.), _fear("none", 15.)
 
     app.handle_tick(elevated, None, morning)
-    assert len(sent) == 1 and "Watch trigger active</b> (VIX elevated)" in sent[0]
+    assert len(sent) == 1 and "Past the line</b> · VIX 25.0 (line 22)" in sent[0]
     app.handle_tick(high, None, morning + timedelta(hours=1))
-    assert len(sent) == 2 and sent[1].startswith("🔴 <b>High fear</b> (VIX at or above 30)")
+    assert len(sent) == 2 and sent[1].startswith("<b>VIX 32.0</b> (line 30)")
     app.handle_tick(high, None, morning + timedelta(hours=2))
     app.handle_tick(elevated, None, morning + timedelta(hours=3))
     app.handle_tick(high, None, morning + timedelta(hours=4))
     assert len(sent) == 2  # sustained, or flapping around the line the same day: nothing more
     app.handle_tick(elevated, None, morning + timedelta(days=1))
     app.handle_tick(high, None, morning + timedelta(days=1, hours=1))
-    assert len(sent) == 3 and "High fear" in sent[2]
+    assert len(sent) == 3 and "(line 30)" in sent[2]
     app.handle_tick(calm, None, morning + timedelta(days=1, hours=2))
-    assert len(sent) == 4 and "cleared" in sent[3].lower()
+    assert len(sent) == 4 and "Back inside the line" in sent[3]
 
 
-def test_a_jump_straight_to_high_fear_sends_one_push_that_says_so(monkeypatch, sent):
+def test_a_jump_straight_past_30_sends_one_push_with_the_reading(monkeypatch, sent):
     monkeypatch.setattr(app.market_hours, "market_session", lambda: app.market_hours.REGULAR)
     now = datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc)
     app.handle_tick(_fear("none", 15.), None, now)
     app.handle_tick(_fear("strong", 34.), None, now + timedelta(hours=1))
     app.handle_tick(_fear("strong", 36.), None, now + timedelta(hours=2))
-    assert len(sent) == 1 and "Watch trigger active</b> (VIX high fear)" in sent[0]
+    assert len(sent) == 1 and "Past the line</b> · VIX 34.0" in sent[0]
 
 
 def test_an_unknown_vix_neither_sets_nor_clears_high_fear(monkeypatch, sent):
@@ -128,74 +114,34 @@ def test_an_unknown_vix_neither_sets_nor_clears_high_fear(monkeypatch, sent):
     assert app._state.seen.high_fear is True
 
 
-def _count(passing, vix_passes=False):
-    """A complete checklist: VIX passes only when asked, then `passing` of Fed, margin, EPS, dip."""
-    from buysignal.signals.base import SubSignal
-    from buysignal.signals.buy_signal import assess
-    names = ("fed_rate", "margin_debt", "sector", "market_dip")
-    vix = SubSignal("vix", 25. if vix_passes else 15., "soft" if vix_passes else "none", "", passes=vix_passes)
-    return assess([vix, *(SubSignal(name, 0., "x", "", passes=i < passing) for i, name in enumerate(names))])
-
-
-def test_a_change_in_the_count_sends_one_push(monkeypatch, sent):
-    now = datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc)
-    app.handle_tick(_count(1), None, now)
-    assert sent == []  # the first complete read after a start is the baseline
-    app.handle_tick(_count(2), None, now + timedelta(hours=1))
-    assert len(sent) == 1 and sent[0].startswith("<b>Checklist 1 → 2 of 5</b>") and "Entry checklist · 2 of 5" in sent[0]
-    app.handle_tick(_count(2), None, now + timedelta(hours=2))
-    from buysignal.signals.buy_signal import assess
-    app.handle_tick(assess([]), None, now + timedelta(hours=3))  # an incomplete read is not a change
-    assert len(sent) == 1
-    app.handle_tick(_count(1), None, now + timedelta(hours=4))
-    assert len(sent) == 2 and "Checklist 2 → 1 of 5" in sent[1]
-
-
-def test_a_count_change_that_comes_with_a_watch_trigger_is_one_message(monkeypatch, sent):
-    now = datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc)
-    app.handle_tick(_count(1), None, now)
-    app.handle_tick(_count(1, vix_passes=True), None, now + timedelta(hours=1))
-    assert len(sent) == 1
-    assert "Watch trigger active" in sent[0] and "Checklist 1 → 2 of 5" in sent[0]
-
-
-def test_an_undelivered_count_change_is_sent_on_the_next_tick(monkeypatch):
+def test_an_undelivered_push_is_sent_on_the_next_tick(monkeypatch):
     now = datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc)
     attempts = []
-    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: attempts.append(text) and False)
-    app.handle_tick(_count(1), None, now)
-    app.handle_tick(_count(2), None, now + timedelta(hours=1))
+    monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: attempts.append(text) and False)
+    app.handle_tick(_fear("soft", 25.), None, now)
     delivered = []
-    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: delivered.append(text) or True)
-    app.handle_tick(_count(2), None, now + timedelta(hours=2))
-    assert len(attempts) == 1 and len(delivered) == 1 and "Checklist 1 → 2 of 5" in delivered[0]
+    monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: delivered.append(text) or True)
+    app.handle_tick(_fear("soft", 25.), None, now + timedelta(hours=1))
+    assert len(attempts) == 1 and len(delivered) == 1 and "Past the line" in delivered[0]
 
 
-def test_the_evening_slot_logs_the_session_and_sends_only_the_count_push(monkeypatch, sent, checklist_log_path):
+def test_the_evening_slot_logs_the_session_and_sends_nothing(monkeypatch, sent, checklist_log_path):
     from buysignal.analysis import checklist_log
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     monkeypatch.setattr(app, "_etf_closes", lambda now: {"VWCG": (60.5, "2026-07-24", "EUR")})
-    app.handle_tick(_count(1), None, _ct(10))
-    result = _count(3)
+    result = _fear("none", 15.)
     monkeypatch.setattr(app, "compute_signal", lambda: result)
     app.handle_tick(result, None, now=_ct(20))
     app.handle_tick(result, None, now=_ct(21))
-    assert len(sent) == 1 and sent[0].startswith("<b>Checklist 1 → 3 of 5</b>")
+    assert sent == []
     rows = checklist_log.read(checklist_log_path)
-    assert len(rows) == 1 and rows[0]["session"] == "2026-07-24" and rows[0]["count"] == 3
+    assert len(rows) == 1 and rows[0]["session"] == "2026-07-24"
     assert rows[0]["etfs"] == {"VWCG": {"close": 60.5, "observed": "2026-07-24", "currency": "EUR"}}
     app.handle_tick(result, None, now=_ct(20, day=25))  # Saturday: nothing is sent or logged
-    assert len(sent) == 1 and len(checklist_log.read(checklist_log_path)) == 1
+    assert sent == [] and len(checklist_log.read(checklist_log_path)) == 1
 
 
-def test_handle_tick_records_last_tick_and_error():
-    app.handle_tick(None, RuntimeError("boom"))
-    assert app._state.last_ok is False
-    assert app._state.last_error == "boom"
-    assert app._state.last_tick_at is not None
-
-
-# daily report: when it is due, and what it shows
+# evening refresh: when it is due, and which reading it uses
 
 
 @pytest.mark.parametrize("now, last_report, due", [
@@ -239,7 +185,7 @@ def test_report_has_nothing_to_show_when_the_tick_failed_with_no_cache():
     assert app.report_result(None, RuntimeError("boom"), None, compute=_never_computes) is None
 
 
-# handle_tick: evening refresh and reviews
+# handle_tick: evening refresh
 
 
 def test_the_evening_refresh_runs_once_a_day_and_sends_nothing(monkeypatch, sent, make_subsignal, make_buy_signal):
@@ -291,14 +237,6 @@ def test_handle_tick_sends_the_evening_refresh_failures_in_the_same_tick(
     assert any("tab crashed" in s for s in sent)
 
 
-
-
-
-
-
-
-
-
 # handle_tick: refresh-failure pushes
 
 
@@ -339,260 +277,14 @@ def test_handle_tick_pushes_nothing_when_every_collector_succeeded(sent, reset_s
     assert sent == []
 
 
-
-
-# handle_message dispatch
-
-
-def test_handle_message_help_and_start_identical():
-    assert app.handle_message("/help") == app.handle_message("/start")
-    assert all(command in app.handle_message("/help") for command in ("/signal", "/portfolio", "/whattobuy", "/target"))
-
-
-def test_handle_message_unrecognized():
-    assert app.handle_message("gibberish") == "Unrecognized command, try /help."
-
-
-def test_handle_message_empty_string():
-    assert app.handle_message("") == "Unrecognized command, try /help."
-
-
-def test_handle_message_strips_surrounding_whitespace():
-    assert app.handle_message("   /help   ") == app.handle_message("/help")
-
-
-def test_handle_message_status():
-    assert "uptime" in app.handle_message("/status")
-
-
-def test_handle_message_status_reads_the_journal(reset_state):
-    reset_state.record("yield_curve", ok=False, error="HTTPError: 503", now=datetime.now(app.market_hours.ET))
-
-    assert "HTTPError: 503" in app.handle_message("/status")
-
-
-def test_handle_message_signal(monkeypatch, make_buy_signal):
-    fake = make_buy_signal([])
-    monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
-    monkeypatch.setattr(app, "market_open", lambda: True)
-    assert "Entry checklist · 0 of 5 incomplete" in _text(app.handle_message("/signal"))
-
-
-def test_handle_message_vix_respects_market_open_flag(monkeypatch, make_subsignal):
-    calls = []
-
-    def fake_score(allow_refresh):
-        calls.append(allow_refresh)
-        return make_subsignal("vix", "none", "x")
-
-    monkeypatch.setattr(app.vix_signal, "score", fake_score)
-    monkeypatch.setattr(app, "market_open", lambda: False)
-    app.handle_message("/vix")
-    assert calls == [False]
-
-
-def test_handle_message_dip_respects_market_open_flag(monkeypatch, make_subsignal):
-    calls = []
-
-    def fake_score(allow_refresh):
-        calls.append(allow_refresh)
-        return make_subsignal("market_dip", "flat", "x")
-
-    monkeypatch.setattr(app.market_signal, "score", fake_score)
-    monkeypatch.setattr(app, "market_open", lambda: True)
-    app.handle_message("/dip")
-    assert calls == [True]
-
-
-@pytest.mark.parametrize("command, name, title", [
-    ("/fedrate", "fed_rate", "Fed outlook"), ("/margin", "margin_debt", "Margin"),
-    ("/sector", "sector", "Earnings outlook"), ("/curve", "yield_curve", "Yield curve"),
-])
-def test_each_reading_has_its_own_command(monkeypatch, make_subsignal, command, name, title):
-    # The command table binds score functions at import, so the entry itself is replaced.
-    monkeypatch.setitem(app._SIGNAL_COMMANDS, command, lambda: make_subsignal(name, "flat", "x", passes=True))
-
-    assert title in _text(app.handle_message(command))
-
-
-def test_single_signal_handles_exception():
-    def boom():
-        raise ValueError("no data")
-
-    reply = app._single_signal(boom)
-
-    assert "failed to compute" in reply
-    assert "ValueError" in reply
-
-
-# /portfolio, /whattobuy, /target
-
-
-FLEX = (Path(__file__).parent / "fixtures" / "flex_statement.xml").read_bytes()
-
-
-@pytest.fixture
-def account(monkeypatch, tmp_path):
-    """An offline account read from the synthetic IBKR statement, with prices and valuations canned."""
-    from buysignal.broker import flex
-    from buysignal.portfolio import instruments
-    store = PortfolioStore(tmp_path / "portfolio.sqlite3")
-    store.save_statement(flex.parse(FLEX), datetime(2026, 11, 18, 7, tzinfo=timezone.utc))
-    monkeypatch.setattr(app, "_portfolio_store", store)
-    monkeypatch.setenv("IBKR_FLEX_TOKEN", "t" * 24)
-    monkeypatch.setenv("IBKR_FLEX_QUERY_ID", "42")
-    monkeypatch.setattr(app.broker_sync, "demands_refresh", lambda store: False)
-    prices = [{"symbol": "VUAA", "price": 121.35}, {"symbol": "VWCG", "price": 44.10}, {"symbol": "AVWS", "price": 27.02}]
-    monkeypatch.setattr(app.personal_quotes, "all_quotes", lambda store: prices)
-    monkeypatch.setattr(app.personal_quotes, "eurusd", lambda store: (1.10, "2026-11-17", False))
-    monkeypatch.setattr(app.personal_quotes, "eurusd_history", lambda store: (None, False))
-    monkeypatch.setattr(app.personal_quotes, "benchmarks", lambda store: ({}, []))
-    monkeypatch.setattr(app.personal_quotes, "daily_closes", lambda store: ({}, []))
-    monkeypatch.setattr(app.personal_quotes, "real_yield", lambda store: (None, None, False))
-    monkeypatch.setattr("buysignal.collectors.valuations.latest_forward_pe", lambda: ([("VUAA", 20.)], "October 31, 2026"))
-    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: [])
-    yield store
-    instruments.set_current(None)
-
-
-def test_portfolio_opens_on_the_value_tab_with_a_button_for_every_tab(account):
-    reply = app.handle_message("/portfolio")
-
-    message = reply.messages[0]
-    assert message.panel and message.text.startswith("<b>Value</b>")
-    labels = {button["text"].lstrip("● ") for row in message.keyboard["inline_keyboard"] for button in row}
-    assert {"Value", "Returns", "Mix", "Risk", "Trades", "Cash", "Tax", "Valuation", "1Y"} <= labels
-
-
-def test_portfolio_without_ibkr_explains_how_to_connect(monkeypatch, tmp_path):
-    monkeypatch.setattr(app, "_portfolio_store", PortfolioStore(tmp_path / "empty.sqlite3"))
-    monkeypatch.delenv("IBKR_FLEX_TOKEN", raising=False)
-
-    assert "IBKR not connected" in app.handle_message("/portfolio")
-
-
-def test_portfolio_reads_ibkr_first_when_the_statement_is_behind(account, monkeypatch):
-    calls = []
-    monkeypatch.setattr(app.broker_sync, "demands_refresh", lambda store: True)
-    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: calls.append(kwargs) or [])
-
-    app.handle_message("/portfolio")
-
-    assert {"force": True, "only": ("ibkr",)} in calls
-
-
-def test_a_failed_ibkr_read_still_shows_the_stored_statement_with_a_warning(account, monkeypatch):
-    monkeypatch.setattr(app.broker_sync, "demands_refresh", lambda store: True)
-    monkeypatch.setattr(app.runner, "refresh_macro",
-                        lambda **kwargs: [("ibkr", "IBKR Flex 1012: the token has expired")] if kwargs.get("only") == ("ibkr",) else [])
-
-    text = app.handle_message("/portfolio").messages[0].text
-
-    assert "IBKR read failed" in text and "through 2026-11-17" in text
-
-
-def test_whattobuy_spends_the_cash_at_ibkr(account):
-    app.handle_message("/target VUAA 55 VWCG 20 AVWS 20 CASH 5")
-
-    reply = app.handle_message("/whattobuy")
-
-    assert reply.startswith("<b>What to buy</b> · IBKR cash 2026-11-17")
-    assert "Cash target keeps" in reply and "VUAA" in reply.split("<pre>")[1]
-
-
-def test_whattobuy_with_an_amount_plans_that_many_euros_without_the_cash_target(account):
-    app.handle_message("/target VUAA 55 VWCG 20 AVWS 20 CASH 5")
-
-    reply = app.handle_message("/whattobuy 500")
-
-    assert "for €500" in reply and "Cash target keeps" not in reply
-
-
-def test_whattobuy_asks_for_a_target_first(account):
-    assert "Set a target mix first" in app.handle_message("/whattobuy")
-
-
-# /refresh
-
-
-def test_handle_message_refresh_forces_macro_and_returns_fresh_signal(monkeypatch, make_buy_signal):
-    calls = []
-    monkeypatch.setattr(app.runner, "refresh_macro", lambda force=False, **kw: calls.append(force) or [])
-    fake = make_buy_signal([])
-    monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
-    reply = _text(app.handle_message("/refresh"))
-    assert calls == [True]
-    assert "Entry checklist · 0 of 5 incomplete" in reply
-
-
-def test_handle_message_refresh_surfaces_collector_errors(monkeypatch, make_buy_signal):
-    monkeypatch.setattr(
-        app.runner, "refresh_macro", lambda force=False, **kw: [("fed_rate", "ConnectionError: boom")]
-    )
-    fake = make_buy_signal([])
-    monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: fake)
-    reply = _text(app.handle_message("/refresh"))
-    assert "Refresh failed" in reply
-    assert "fed_rate" in reply
-    assert "ConnectionError: boom" in reply
-
-
-def test_handle_message_refresh_leaves_the_failure_for_the_daily_push(
-    monkeypatch, sent, reset_state, make_buy_signal
-):
-    """/refresh lists the failures in its reply, but the poll loop's send can fail like any
-    other, so the journal keeps them pending: a duplicate push beats a silent failure.
-    """
-    monkeypatch.setattr(app, "compute_signal", lambda allow_refresh: make_buy_signal([]))
-
-    def failing_refresh(force=False, **kw):
-        reset_state.record("fed_rate", ok=False, error="boom", now=datetime.now(app.market_hours.ET))
-        return [("fed_rate", "boom")]
-
-    monkeypatch.setattr(app.runner, "refresh_macro", failing_refresh)
-
-    reply = _text(app.handle_message("/refresh"))
-    app.handle_tick(None, None, datetime.now(timezone.utc))
-
-    assert "Refresh failed" in reply
-    assert [text for text in sent if "fed_rate" in text]
-
-
-# market_open
-
-
-def test_start_hands_the_command_handler_to_the_transport(monkeypatch):
-    started = []
-    monkeypatch.setattr(app, "_start_personal", lambda: None)
-    monkeypatch.setattr(app.transport, "start", lambda handler, callback: started.append((handler, callback)))
-
-    app.start()
-
-    assert started == [(app.handle_message, app.handle_callback)]
-
-
-
-
 def test_watch_activation_retries_when_report_delivery_failed(monkeypatch, make_buy_signal, make_subsignal):
     result = make_buy_signal([make_subsignal("market_dip", "dip", passes=True)])
-    monkeypatch.setattr(app.transport, "send_report", lambda report: False)
+    monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: False)
     app.handle_tick(result, None)
     assert app._state.seen.alerting is False
-    monkeypatch.setattr(app.transport, "send_report", lambda report: True)
+    monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: True)
     app.handle_tick(result, None)
     assert app._state.seen.alerting is True
-
-
-def test_overview_never_renders_charts(monkeypatch, make_buy_signal, make_subsignal):
-    signal = make_subsignal("market_dip", "dip", detail="Verbose facts", passes=True)
-    def fail(_):
-        raise AssertionError("Overview must not eagerly render a chart")
-    monkeypatch.setattr("buysignal.analysis.signal_charts.render_signal_chart", fail)
-    report = app._signal_report(make_buy_signal([signal]))
-    assert len(report.messages) == 1
-    assert report.messages[0].photo is None
-    assert report.messages[0].keyboard
-    assert "Verbose facts" not in report.messages[0].text
 
 
 def test_a_late_evening_slot_logs_under_its_own_session(monkeypatch, sent, checklist_log_path, make_subsignal, make_buy_signal):
@@ -605,41 +297,25 @@ def test_a_late_evening_slot_logs_under_its_own_session(monkeypatch, sent, check
     assert [row["session"] for row in checklist_log.read(checklist_log_path)] == ["2026-07-24"]
 
 
-def test_reviews_are_due_on_sunday_and_the_first_evening_once_each(monkeypatch):
-    monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 20)
-    zone = app.views.local_zone()
-    sunday, first = datetime(2026, 11, 29, 20, tzinfo=zone), datetime(2026, 12, 1, 20, tzinfo=zone)
-    assert app.reviews_due(sunday.replace(hour=19), {}) == []
-    assert app.reviews_due(sunday, {}) == ["week"]
-    assert app.reviews_due(sunday.replace(hour=23), {"week": sunday.date()}) == []
-    assert app.reviews_due(first, {"week": sunday.date()}) == ["month"]
-    assert app.reviews_due(datetime(2026, 2, 1, 21, tzinfo=zone), {}) == ["week", "month"]  # a Sunday the 1st: one message
-
-
-def test_the_week_review_is_sent_once_and_retried_after_a_failed_send(monkeypatch, make_buy_signal):
-    monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 20)
-    monkeypatch.setattr(app, "compute_signal", lambda: make_buy_signal([]))
-    monkeypatch.setattr(app.checklist_log, "read", lambda: [])
-    cutoffs = []
-    monkeypatch.setattr(app.views, "review", lambda result, period, cutoff, sessions: cutoffs.append((period, cutoff)) or "review")
-    sunday = datetime(2026, 11, 29, 20, tzinfo=app.views.local_zone())
-    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: False)
-    app.handle_tick(None, None, sunday)
-    delivered = []
-    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: delivered.append(text) or True)
-    app.handle_tick(None, None, sunday + timedelta(hours=1))
-    app.handle_tick(None, None, sunday + timedelta(hours=2))
-    assert delivered == ["review"] and cutoffs[-1] == ("week", date(2026, 11, 29))
-
-
 def test_a_push_waits_until_the_change_has_held_for_two_hours(monkeypatch, sent):
     monkeypatch.setattr(app.config, "PUSH_CONFIRM_SEC", 2 * 3600)
     now = datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc)
-    app.handle_tick(_count(1), None, now)
-    app.handle_tick(_count(2), None, now + timedelta(hours=1))
-    app.handle_tick(_count(1), None, now + timedelta(hours=2))  # reverted: the pending change is dropped
-    app.handle_tick(_count(2), None, now + timedelta(hours=3))
-    app.handle_tick(_count(2), None, now + timedelta(hours=4))
+    calm, elevated = _fear("none", 15.), _fear("soft", 25.)
+    app.handle_tick(calm, None, now)
+    app.handle_tick(elevated, None, now + timedelta(hours=1))
+    app.handle_tick(calm, None, now + timedelta(hours=2))  # reverted: the pending change is dropped
+    app.handle_tick(elevated, None, now + timedelta(hours=3))
+    app.handle_tick(elevated, None, now + timedelta(hours=4))
     assert sent == []
-    app.handle_tick(_count(2), None, now + timedelta(hours=5))
-    assert len(sent) == 1 and sent[0].startswith("<b>Checklist 1 → 2 of 5</b>")
+    app.handle_tick(elevated, None, now + timedelta(hours=5))
+    assert len(sent) == 1 and sent[0].startswith("<b>Past the line</b>")
+
+
+def test_a_push_opens_the_markets_tab_when_the_dashboard_is_on(monkeypatch):
+    monkeypatch.setenv("DASHBOARD_URL", "https://example.test/secret")
+    calls = []
+    monkeypatch.setattr(app.transport, "send", lambda text, keyboard=None, **kwargs: calls.append((text, keyboard)) or True)
+    app.handle_tick(_fear("soft", 25.), None, datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc))
+    (text, keyboard), = calls
+    assert text.startswith("<b>Past the line</b>")
+    assert keyboard["inline_keyboard"][0][0]["web_app"]["url"] == "https://example.test/secret/?view=markets"

@@ -7,6 +7,7 @@ gets its own temporary profile, removed here because a crashed session never rem
 from __future__ import annotations
 
 import tempfile
+import threading
 from contextlib import ExitStack, contextmanager
 
 from selenium import webdriver
@@ -15,7 +16,9 @@ from selenium.webdriver.chrome.service import Service
 
 from buysignal.config import CHROMEDRIVER_LOG, CHROME_VERBOSE_LOG
 from buysignal.redaction import public_env
-from buysignal.resources import HEAVY_WORK_LOCK
+
+# One browser at a time: overlapping refresh threads must not start two Chromes in a small container.
+HEAVY_WORK_LOCK = threading.RLock()
 
 
 def _options(profile_dir: str) -> Options:

@@ -135,7 +135,7 @@ def test_a_collector_that_recovers_stops_being_reported(tmp_path):
     assert journal.unreported_failures(NEXT_DAY) == []
 
 
-# statuses(): what /status renders
+# statuses()
 
 
 def test_statuses_carry_the_attempt_its_result_and_its_error(tmp_path):

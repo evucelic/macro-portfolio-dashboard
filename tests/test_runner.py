@@ -231,18 +231,16 @@ def test_refresh_macro_does_not_record_a_collector_it_skipped(journal):
 
 
 def test_macro_collectors_covers_every_macro_cache_cheapest_first():
-    """Order is the cheap failure containment: the two Selenium collectors run last, so a
-    browser that won't start can't cost the three that don't need one.
+    """Order is the cheap failure containment: the Selenium collector runs last, so a
+    browser that won't start can't cost the ones that don't need it.
     """
     assert [c.name for c in runner._macro_collectors()] == [
         "credit",
         "yield_curve",
         "vix_history",
-        "cape",
         "sector",
         "margin_debt",
         "fed_rate",
-        "valuations",
     ]
 
 

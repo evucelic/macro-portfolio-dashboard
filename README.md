@@ -1,124 +1,72 @@
 # BuySignal
 
-Telegram bot for judging entry points for long-term ETF purchases: a daily five-condition checklist, and a read-only view of the owner's Interactive Brokers account. It never places orders.
+A personal tool for one long-term ETF investor: market readings, a read-only view of an Interactive Brokers account, and the context for deciding when to invest new cash. It never places orders.
 
-## Checklist
+Two parts share one data folder:
 
-Headline: conditions passing, e.g. `3 of 5`. Thresholds as set on 2026-11-05.
-
-| Condition | Passes when |
+| Part | |
 |---|---|
-| Fear | VIX ≥ 22 (≥ 30 shown as high fear) |
-| Fed | "Higher" leads or ties at none of the nearest, 6-month and 1-year FedWatch meetings |
-| Margin | FINRA margin debt fell over the last `MARGIN_DELEVERAGE_MONTHS` (1) month |
-| Dip | SPY ≥ 5% below its highest adjusted close of the prior 63 sessions |
-| EPS | ≥ 3 of the 5 largest sampled industries have positive forecast next-year EPS growth |
+| Bot (`python -m buysignal`) | collects the readings and prices on a schedule, sends a few data-only messages, takes no commands |
+| Dashboard (`python -m buysignal.web`) | Telegram Mini App, opened from the chat's menu button; reads the bot's caches, never fetches |
 
-Missing or stale data fails and is flagged (`4 of 5 incomplete`, `[?]`). Credit spread and yield curve are context only. Each NYSE session appends one line to `data/checklistlog.jsonl`; never rewritten or backfilled.
+Both serve one Telegram account (`TELEGRAM_CHAT_ID`). Nothing either does is visible to anyone else.
 
-Reports: pre-close (16:30 Zagreb) on Xetra/London days; week review Sunday 20:00, month review on the 1st at 20:00 (Week, MTD, YTD / Month, YTD, 1Y, each from a fixed start). Pushes when VIX reaches 22 or 30, SPY enters a dip, both clear, or the count changes, once the change has held for 2 hours.
+## Messages
 
-## Commands
+| Message | When | Sound |
+|---|---|---|
+| Daily close: value, € and % change, week, YTD; S&P 500, Euro Stoxx 50, VIX; events | trading days 22:30 local | only when an event is new |
+| Past the line / Back inside: VIX ≥ 22, SPY ≥ 5% under its 63-session high; VIX ≥ 30 once a day | once the change has held 2 h | yes |
+| Week review (Week, MTD, YTD) and month review (Month, YTD, 1Y): today's holdings beside the indices | Sunday and the 1st, 20:00 | yes |
+| Refresh failures, runner start and stop | as they happen | no |
 
-| Command | |
-|---|---|
-| `/signal` | checklist with chart panels (3M / 1Y / 5Y); Markets: Day, Week since last Friday close, Off 3-month high |
-| `/portfolio` | account tabs, below |
-| `/whattobuy [amount]` | whole-share orders for the cash at IBKR, fees included |
-| `/target VUAA 55 VWCG 20 AVWS 20 CASH 5` | target mix |
-| `/fees` | planner fees; `/fees fixed`, `/fees VUAA 1.70 0.05`, `/fees FX 0 0.03` |
-| `/vix` `/fedrate` `/margin` `/dip` `/sector` `/credit` `/curve` | one reading |
-| `/refresh`, `/status` | fresh data; health |
+Events, each announced once while it holds: cash on the account worth a share, with the whole-share plan · a held fund's day at |z| ≥ 2 within 3 days, with its headline · a lot turning tax-free within 7 days · a funded goal whose bad case falls short · a goal's sale within 30 days. Every message has a button to the dashboard tab it concerns.
 
 ## Dashboard
 
-Telegram Mini App, opened from the chat's menu button (no commands). Its own container, `web`; on when `DASHBOARD_URL` is set.
-
 | Tab | |
 |---|---|
-| Home | account, last session, week, YTD, gain; buy plan in whole shares for the cash on the account (or the usual monthly deposit) against the target mix; the five entry conditions and two context readings; goals; tax; unusual days of held funds; headlines |
-| Markets | regime first: each checklist condition with its own history and rule line (VIX, Fed meeting odds and the 6-month path, margin debt m/m, S&P 500 63-session drawdown, industry EPS forecasts), credit and curve as context; S&P 500 in € (3 months) with headlines on the sessions they reached; EUR vs USD/JPY/GBP/CHF/CNY; heatmap of held funds, indices, US sectors, commodities and bonds in € over 1D–1Y, coloured by log return ÷ (daily σ of the past year × √sessions); a row opens its last 22 sessions as daily columns with that day's headlines |
-| Portfolio | value vs paid in, buys marked; your own buys and sales replayed into 16 € funds and two strategies (same €, same days, your cash untouched, so the gap is fund choice only); mix vs target; rebalance-or-pay-tax per overweight listing; gain turning tax-free per month, lots; trades vs month average (collapsed) |
-| Goals | claims on the money in order; add, edit, reorder in the app; cash first, then shares; sale plan and tax on the sell day; outlook cone = p10/p50/p90 of today's holdings over every past window of the same length, shorter windows for the path; raise-cash calculator |
+| Home | account value, day, week, YTD; buy plan in whole shares for the cash on the account (or the usual deposit) against the target mix; goals; tax; unusual days of held funds; headlines |
+| Markets | each reading with its own history (VIX, Fed meeting odds and the 6-month path, margin debt, S&P 500 drawdown, industry EPS forecasts and revisions, credit spread, 10y−3m curve); S&P 500 with headlines on the sessions they reached; EUR crosses; returns of held funds, indices, sectors, commodities and bonds over 1D–1Y, ranked or as a heat table |
+| Portfolio | value vs paid in; each fund in its own currency; your buys and sales replayed into other funds (same euros, same days); mix vs target, editable; rebalance or pay tax; gains turning tax-free by month; trades |
+| Goals | claims on the money in order, funded earliest sale first; cash first, then shares; sale plan and tax on the sell day; outlook cone from every past window of the same length |
 
-| Security | |
+Charts follow the finger with a crosshair; amounts are in each market's own currency except Portfolio and the euro section.
+
+## Data
+
+| Source | Feeds |
 |---|---|
-| Access | only Telegram launch data signed for this bot, user id = `TELEGRAM_CHAT_ID`, signed < 6 h ago (writes < 1 h) |
+| Yahoo Finance | VIX, indices, held and compared funds, industry and company EPS estimates |
+| CME FedWatch (headless Chrome) | meeting probabilities |
+| FINRA | monthly margin debt |
+| FRED | Baa spread (BAA10Y), 10y−3m (T10Y3M), 2y − fed funds |
+| ECB | euro reference rates |
+| Central banks, agencies, market desks (RSS/Atom) | headlines, stored with first-seen time |
+| IBKR Flex Web Service | statement: positions, cash, trades, deposits, daily NAV |
+
+Each NYSE session appends the readings and rule outcomes to `data/checklistlog.jsonl`: append-only, never backfilled, for later evaluation. Tax follows Croatian rules (NN 152/24): 12% on gains, FIFO, lots held two years exempt.
+
+## Security
+
+| | |
+|---|---|
+| Bot | send-only: it reads no messages and registers no commands |
+| Dashboard access | Telegram launch data signed for this bot, user id = `TELEGRAM_CHAT_ID`, signed < 6 h ago (writes < 1 h) |
 | Key | the bot writes `data/web/webapp.key` (HMAC of the token, 0600); the web container never sees `.env` |
-| Path | Caddy forwards only the secret path of `DASHBOARD_URL` and drops everything else unanswered |
-| Container | internal docker network (no internet), read-only root, no capabilities, uid 1000, 384 MB |
+| Exposure | the reverse proxy forwards only the dashboard's secret path |
+| Container | internal network (no internet), read-only root, no capabilities, uid 1000, 384 MB |
 | Server | fixed file set loaded at start, 8 KB JSON bodies, 8 parallel requests, 10 bad signatures per address → 10 min lockout |
+| IBKR | Flex token can only download a report and is locked to the server's IP |
+| CI | deploys only from pushes to `main`; no workflow runs on pull requests |
 
-| Env | |
-|---|---|
-| `DASHBOARD_URL` | `https://buysignal.<ip>.sslip.io/<32 random chars>`; the same path goes in the Caddyfile |
-| `GLANCE_ENABLED=0` | no pinned glance message |
-
-The bot fetches for it: account and quotes every 15 min, markets and comparison funds (Yahoo, 10 y daily) and ECB rates every 12 h, headlines every 10 min.
-
-## Portfolio tabs
-
-Value and Returns have 3M / 1Y / All buttons and open on All.
-
-| Tab | Shows |
-|---|---|
-| Value | value vs paid in; the same deposits in each benchmark; MWR |
-| Returns | TWR and MWR of you and each benchmark; deepest fall, volatility |
-| Mix | now vs target, gap in euros, next buy |
-| Risk | share of money vs share of variance, correlation, effective bets |
-| Trades | each purchase vs its month's average close; last 12 listed |
-| Cash | deposits, uninvested cash, median days to invest |
-| Tax | tax on a full sale today and on coming dates; gain per purchase |
-| Valuation | Shiller CAPE, excess CAPE yield and the next 10 years after similar readings |
-
-- **TWR** removes deposits and weighs every day equally (judges the investments); **MWR** is the yearly rate that grows each deposit into today's value (judges the money). Both are per year from 365 days.
-- **Benchmarks**: S&P 500 (`SXR8.DE`), FTSE All-World (`VWCE.DE`) and the target mix, each receiving your deposits on the day IBKR booked them.
-- **Tax**: Croatian rules (NN 152/24): 12% on gains, FIFO, lots held over two years exempt, losses offset within the year.
-- History starts the day before the first deposit.
-
-## Interactive Brokers (read only)
-
-Flex Web Service: the token can only download a report, and can be locked to one IP.
-
-**1. Flex query.** Client Portal → Performance & Reports → Flex Queries → Activity Flex Query:
-
-| Section | Options | Fields |
-|---|---|---|
-| Account Information | | Currency only |
-| Cash Report | Currency Breakout; exclude segments and MTD/YTD | Currency, Level of Detail, Ending Cash |
-| Cash Transactions | Deposits & Withdrawals; Detail | all except Description |
-| Net Asset Value (NAV) in Base | exclude long/short breakout | all |
-| Open Positions | Summary | all |
-| Trades | Execution | all |
-
-XML, Last 365 Calendar Days, date `yyyyMMdd`, time `HHmmss`, separator `;`, every Yes/No option No (Breakout by Day must stay No). Note the Query ID.
-
-**2. Token.** Flex Web Service Configuration → Generate New Token, locked to the server's public IP, longest expiry. A new token cancels the old one.
-
-**3. Server `.env`** (no quotes):
-
-```
-IBKR_FLEX_TOKEN=...
-IBKR_FLEX_QUERY_ID=...
-IBKR_FLEX_TOKEN_EXPIRES=2027-11-18
-```
-
-Check without storing anything:
-
-```
-docker compose run --rm --no-deps bot python -m scripts.check_ibkr [--period 2024-11-18 2025-11-17]
-```
-
-`/status` shows the statement date, token days left and Flex errors (1012 expired, 1013 wrong IP, 1014 wrong query ID, 1015 wrong token).
-
-The statement is read each weekday, and on `/portfolio` when behind. History older than 365 days is read a year at a time (`ibkr_history`) until the account's start. Deposits are dated by IBKR's `reportDate`.
-
-## Setup
+## Running
 
 ```sh
-cp .env.example .env            # Telegram token and chat ID
-python -m buysignal             # or: docker compose up -d
 .venv/bin/pytest -q
+docker compose up -d                       # bot and web; settings in .env (see .env.example)
+docker compose run --rm --no-deps bot python -m scripts.check_ibkr
+docker compose run --rm --no-deps bot python -m scripts.check_sources [--browser] [--earnings]
 ```
 
-`data/` holds caches, `portfolio.sqlite3` and the checklist log; it is excluded from Git and the image.
+`data/` holds the caches, `portfolio.sqlite3` and the checklist log; it is excluded from Git and the image.

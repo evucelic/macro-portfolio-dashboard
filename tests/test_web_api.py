@@ -11,7 +11,7 @@ from buysignal.portfolio.store import PortfolioStore
 from buysignal.signals.base import SubSignal
 from buysignal.signals.buy_signal import assess
 from buysignal.web import api as web_api, watch
-from tests.test_portfolio_panels import STATEMENT, make_account
+from tests.accounts import STATEMENT, make_account
 
 TODAY = date(2026, 11, 18)
 NOW = "2026-11-18T06:00:00+00:00"

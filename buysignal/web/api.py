@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from buysignal.analysis import moves
-from buysignal.portfolio import goals as goal_rules, instruments, panels, performance, plan, sellplan, tax
+from buysignal.portfolio import account as acct, goals as goal_rules, instruments, performance, plan, sellplan, tax
 from buysignal.web import watch
 
 log = logging.getLogger(__name__)
@@ -432,7 +432,7 @@ class Api:
     # portfolio
 
     def _lots(self, account):
-        history_from = panels._history_from(account)
+        history_from = acct.history_from(account)
         lots, realised = tax.lots(account.trades, account.positions, account.prices, account.eurusd, account.eurusd_history, history_from)
         return lots, realised, history_from
 
@@ -448,10 +448,10 @@ class Api:
             return {"connected": False}
         store = self._store()
         mix = plan.allocation(account.holdings, account.prices, account.eurusd, account.targets, account.cash)
-        past = panels.history(account)
+        past = acct.history(account)
         range_key = params.get("range", "MAX").upper()
         result = {"connected": True, "asof": account.meta.get("statement_to"), "synced_at": account.meta.get("synced_at"),
-                  "issues": [*account.notes, *([m] if (m := panels.reconcile(account)) else [])]}
+                  "issues": [*account.notes, *([m] if (m := acct.reconcile(account)) else [])]}
         if mix:
             result["allocation"] = [{"symbol": r["symbol"], "value": r["value"], "weight": r["weight"], "target": r["target"],
                                      "gap": r["gap"]} for r in mix["rows"]]
@@ -545,7 +545,7 @@ class Api:
         rows = []
         weights = {s: w for s, w in account.targets.items() if w > 0 and s != "CASH"}
         if weights:
-            mixed = performance.same_deposits_in_mix(panels._euro_closes(account), weights, buys, value.index, start_value=opening)
+            mixed = performance.same_deposits_in_mix(acct.euro_closes(account), weights, buys, value.index, start_value=opening)
             if mixed is not None and len(mixed.dropna()) > 1:
                 rows.append(("Your target mix", "Strategy", mixed.dropna()))
         for name, closes in candidates.items():
@@ -579,7 +579,7 @@ class Api:
         """For each listing above its target: what selling the excess costs now, the relative fall that would make
         paying it worthwhile, when the same shares turn tax-free, and how long deposits alone take to close the gap."""
         fee = self._fee(account)
-        euro = panels._euro_closes(account)
+        euro = acct.euro_closes(account)
         queues = sellplan.queues(lots)
         already = sum(g for when, g in realised if when.year == today.year)
         monthly = self._monthly_deposit(account, today)
@@ -641,7 +641,7 @@ class Api:
     def _mix_closes(self, account) -> pd.Series | None:
         """The current holdings' euro value through history, as if held throughout: what a goal's money rides on."""
         weights = {s: float(h["quantity"]) for s, h in account.holdings.items()}
-        euro = panels._euro_closes(account)
+        euro = acct.euro_closes(account)
         parts = [euro[s] * q for s, q in weights.items() if s in euro]
         if not parts:
             return None
@@ -723,7 +723,6 @@ class Api:
     def home(self, params):
         account = self.account()
         today = self._today()
-        store = self._store()
         result = {"today": _iso(today), "portfolio": None, "goals": [], "tape": self._readings(limit=60), "buy": None,
                   "tax": None, "moves": [], "news": [], "issues": []}
         held = set(account.closes) if account is not None else set()
@@ -732,7 +731,7 @@ class Api:
         if account is None or not account.positions:
             return result
         folio = self.portfolio({"range": "MAX"}, full=False)
-        past = panels.history(account)
+        past = acct.history(account)
         p = {k: folio.get(k) for k in ("total", "cash", "ytd", "twr", "gain", "asof")}
         if past is not None:
             past = self._marked(account, past, folio.get("cash") or 0.)
@@ -830,14 +829,6 @@ class Api:
                            "category": item.get("category", ""), "region": item.get("region", ""), "published": _iso(item["published_at"])})
         return sorted(result[:limit], key=lambda i: i["published"], reverse=True)
 
-    def glance(self, params=None):
-        o = self.home({})
-        p = o.get("portfolio") or {}
-        goal = next(iter(o.get("goals") or []), None)
-        return {"total": p.get("total"), "week": p.get("week"), "ytd": p.get("ytd"),
-                "goal": goal and {"name": goal["name"], "funded": goal["funded"]},
-                "next_free": (o.get("tax") or {}).get("next_free"), "move": (o.get("moves") or [None])[0], "asof": p.get("priced")}
-
     # calculators
 
     def calc_buy(self, body):
@@ -875,7 +866,7 @@ class Api:
         fee = self._fee(account)
         rebuild = min(max(int(_num(body.get("rebuild_days")) or 180), 30), 730)
         compared = sellplan.compare(lots, need, day, fee=fee, realised=realised, history_from=history_from,
-                                    targets=account.targets, prices=panels._euro_closes(account), rebuild_days=rebuild)
+                                    targets=account.targets, prices=acct.euro_closes(account), rebuild_days=rebuild)
         if compared["cheapest"] is None:
             raise ValueError("The holdings cannot raise that much")
         waits = sellplan.waiting(lots, need, day, until, fee=fee, realised=realised, history_from=history_from)
@@ -898,10 +889,6 @@ def _dated(frame: pd.DataFrame, date: str, column: str) -> pd.Series:
     series = pd.Series(pd.to_numeric(frame[column], errors="coerce").values,
                        index=index.tz_localize(None) if index.tz is None else index.tz_convert(None)).dropna()
     return series[~series.index.duplicated(keep="last")].sort_index()
-
-
-def _recent(series: pd.Series, days: int) -> pd.Series:
-    return series[series.index >= series.index[-1] - pd.Timedelta(days=days)]
 
 
 def _weighted_index(closes: dict[str, pd.Series], weights: dict[str, float]) -> pd.Series | None:

@@ -5,14 +5,11 @@ services:
     container_name: buysignal-bot
     env_file: .env
     environment:
-      - TELEGRAM_CHARTS=${TELEGRAM_CHARTS:-1}
-      - TELEGRAM_CHART_DPI=${TELEGRAM_CHART_DPI:-150}
-      - CHART_CACHE_MAX_MB=${CHART_CACHE_MAX_MB:-8}
       - LIVE_CACHE_TTL_SEC=${LIVE_CACHE_TTL_SEC:-300}
     volumes:
       - ./data:/app/data   # persists the CSV caches, the refresh journal and the log across redeploys
     # Catch a leak before it degrades the host, without firing on legitimate work: the bot
-    # holds pandas/matplotlib and then drives a headless Chrome over the CME and MSCI pages.
+    # holds pandas and then drives a headless Chrome over the CME pages.
     mem_limit: ${BOT_MEMORY_LIMIT:-1g}
     cpus: ${BOT_CPUS:-0.75}
     pids_limit: 512

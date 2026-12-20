@@ -6,11 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.analysis import signal_charts
 from buysignal.collectors import entry, margin_debt, sectors
-from buysignal.resources import FORCE_REFRESH, force_refreshes
 from buysignal.signals import sector_signal
-from buysignal.signals.base import SubSignal
 
 
 @pytest.fixture(autouse=True)
@@ -47,15 +44,6 @@ def test_recent_valid_daily_history_skips_a_repeat_network_request(tmp_path):
     with patch.object(entry, "refresh_entry_history") as refresh:
         entry.get_entry_history(True, path, now=pd.Timestamp("2026-11-01 12:00Z"))
     refresh.assert_not_called()
-
-
-def test_force_refresh_overrides_the_live_cache_budget(tmp_path):
-    path = tmp_path / "daily.csv"
-    frame(np.linspace(80, 100, 250)).to_csv(path)
-    with patch.object(entry, "refresh_entry_history", return_value=True) as refresh, force_refreshes():
-        entry.get_entry_history(True, path, now=pd.Timestamp("2026-11-01 12:00Z"))
-    refresh.assert_called_once_with(path)
-    assert FORCE_REFRESH.get() is False
 
 
 def test_daily_full_reconciliation_is_followed_by_a_small_request(tmp_path):
@@ -98,25 +86,6 @@ def test_insufficient_earnings_coverage_cannot_produce_a_green_quorum():
     with patch.object(sector_signal, "sector_performance", return_value=data):
         with pytest.raises(ValueError, match="coverage"):
             sector_signal.score()
-
-
-def test_repeated_chart_uses_cached_png_with_a_bounded_budget(monkeypatch):
-    with signal_charts._CACHE_LOCK:
-        signal_charts._CACHE.clear()
-        signal_charts._CACHE_BYTES = 0
-    monkeypatch.setattr(signal_charts, "CHART_CACHE_MAX_BYTES", 12)
-    monkeypatch.setattr(signal_charts, "_render_signal_chart", lambda s, r=None: b"12345678")
-    first = SubSignal("vix", 20, "none", "", history=pd.DataFrame({"vix": [20.]}))
-    second = SubSignal("vix", 21, "none", "", history=pd.DataFrame({"vix": [21.]}))
-    assert signal_charts.render_signal_chart(first) == b"12345678"
-    assert signal_charts.render_signal_chart(first) == b"12345678"
-    assert len(signal_charts._CACHE) == 1
-    signal_charts.render_signal_chart(second)
-    assert len(signal_charts._CACHE) == 1
-    assert signal_charts._CACHE_BYTES <= 12
-    with signal_charts._CACHE_LOCK:
-        signal_charts._CACHE.clear()
-        signal_charts._CACHE_BYTES = 0
 
 
 def test_vix_cache_age_cannot_hide_a_stale_source_session(tmp_path):

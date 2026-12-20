@@ -18,7 +18,6 @@ import yfinance as yf
 
 from buysignal.collectors.cache import write_csv
 from buysignal.config import INDEX_TICKERS, OPTIONAL_INDEX_TICKERS, MARKET_DAILY_CSV, MARKET_DAILY_PERIOD, MARKET_BOOTSTRAP_PERIOD, FETCH_JITTER_SEC, LIVE_CACHE_TTL_SEC, YAHOO_TIMEOUT_SEC
-from buysignal.resources import FORCE_REFRESH
 from buysignal.schedule.market_hours import _NYSE
 
 log = logging.getLogger(__name__)
@@ -132,7 +131,7 @@ def _refresh_entry_history(path: Path) -> bool:
     except (OSError, ValueError):
         old = None
     bootstrap = old is None or metadata.get("bootstrap_scope") != MARKET_BOOTSTRAP_PERIOD
-    full = (bootstrap or FORCE_REFRESH.get() or metadata.get("full_refresh_date") != today
+    full = (bootstrap or metadata.get("full_refresh_date") != today
             or metadata.get("optional_indexes") != list(OPTIONAL_INDEX_TICKERS))
     period = MARKET_BOOTSTRAP_PERIOD if bootstrap else MARKET_DAILY_PERIOD if full else "5d"
     errors = {}
@@ -251,8 +250,7 @@ def get_entry_history(allow_refresh: bool = True, filepath: Path | str = MARKET_
             cooling_down = age is not None and 0 <= age < _RETRY_AFTER_SEC
         except (ValueError, TypeError):
             cooling_down = False
-        attempted = (not path.exists() or (allow_refresh and (FORCE_REFRESH.get() or
-                     (not cooling_down and (not recent or not current)))))
+        attempted = (not path.exists() or (allow_refresh and not cooling_down and (not recent or not current)))
         refreshed = refresh_entry_history(path) if attempted else False
         frame = entry_history(path)
         # Corrupt/future prices are errors, not an availability fallback.

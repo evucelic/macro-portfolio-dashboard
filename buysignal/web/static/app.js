@@ -713,6 +713,6 @@
 
   // boot
   if (!initData) { gate("<p>Open this from the bot's Dashboard button in Telegram.</p>"); return; }
-  const startView = tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+  const startView = (tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("view");
   show(VIEWS[startView] ? startView : "home");
 })();

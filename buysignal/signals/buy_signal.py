@@ -15,7 +15,7 @@ from buysignal.signals.base import SubSignal
 
 log = logging.getLogger(__name__)
 
-# Collectors read-modify-write shared CSVs; the tick loop and commands must not race on them.
+# Collectors read-modify-write shared CSVs; the tick loop and the dashboard's account reads must not race on them.
 SIGNAL_LOCK = threading.Lock()
 
 REQUIRED_SIGNALS = ("vix", "fed_rate", "margin_debt", "market_dip", "sector")

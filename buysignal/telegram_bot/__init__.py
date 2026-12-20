@@ -1,4 +1,4 @@
-"""Long-polling Telegram bot: commands, chart panels and pushes."""
+"""Telegram side of the bot: send-only pushes and digests; no commands."""
 
 from buysignal.telegram_bot.app import handle_tick, start, stop
 from buysignal.telegram_bot.transport import notify_started, notify_stopped

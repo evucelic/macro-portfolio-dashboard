@@ -1,13 +1,11 @@
 """The account against a target mix, whole-share orders for its cash, and entries against the month."""
-from datetime import datetime, timezone
 from decimal import Decimal
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.portfolio import commands, plan, presentation
-from buysignal.portfolio.store import PortfolioStore
+from buysignal.portfolio import plan
 
 PRICES = {"VUAA": 143., "VWCG": 60., "AVWS": 25.}   # VUAA in dollars, the others in euros
 MIX = {"VUAA": .6, "VWCG": .2, "AVWS": .2}
@@ -114,19 +112,7 @@ def test_no_plan_without_a_price_rate_or_mix():
 def test_too_little_cash_for_one_share_after_fees_says_so():
     result = plan.purchase_plan(20, {}, PRICES, EURUSD, MIX)
 
-    assert result["chosen"] is None
-    assert "Not enough for one share" in presentation.orders_message(result, source="for")
-
-
-def test_the_orders_message_fits_a_phone_and_names_new_yorks_hours():
-    result = plan.purchase_plan(3000, held(VUAA=10), PRICES, EURUSD, MIX)
-    opens = datetime(2026, 11, 12, 14, 30, tzinfo=timezone.utc), datetime(2026, 11, 12, 16, 30, tzinfo=timezone.utc)
-
-    text = presentation.orders_message(result, source="IBKR cash", overlaps={"VUAA": opens})
-
-    table = text.split("<pre>")[1].split("</pre>")[0].splitlines()
-    assert max(map(len, table)) <= 33
-    assert "New York open 15:30–17:30 CET · VUAA" in text
+    assert result["chosen"] is None and result["options"] == []
 
 
 # entries
@@ -153,31 +139,3 @@ def test_sales_are_not_entries():
     assert card["rows"] == []
 
 
-def test_paid_to_hold_is_the_earnings_yield_over_the_real_bond_yield():
-    assert plan.paid_to_hold(20., .02) == (pytest.approx(.05), pytest.approx(.03))
-    assert plan.paid_to_hold(None, .02) == (None, None)
-
-
-# settings by command
-
-
-@pytest.fixture
-def store(tmp_path):
-    return PortfolioStore(tmp_path / "portfolio.sqlite3")
-
-
-def test_target_command_sets_the_mix_and_rejected_input_changes_nothing(store):
-    assert "Target mix set" in commands.handle("/target VUAA 55 VWCG 20 AVWS 20 CASH 5", store)
-
-    assert "total 100" in commands.handle("/target VUAA 60 VWCG 20", store)
-    assert "Use: /target" in commands.handle("/target VUAA sixty", store)
-    assert store.targets() == {"VUAA": .55, "VWCG": .2, "AVWS": .2, "CASH": .05}
-
-
-def test_fees_start_from_ibkrs_published_tiered_rates_and_can_be_overridden(store):
-    assert "VUAA   1.70 USD" in commands.handle("/fees", store)
-    assert "VUAA   4.00 USD" in commands.handle("/fees fixed", store)
-
-    commands.handle("/fees VUAA 2.20 0.1", store)
-
-    assert store.fees()["VUAA"] == (2.2, .001)

@@ -229,11 +229,3 @@ def scorecard(trades, closes: dict) -> dict:
                    "verdict": "within chance" if abs(mean) <= chance else "better than chance" if mean < 0 else "worse than chance"}
     return {"rows": rows, "summary": summary, "fee_share": float(fees / paid) if paid else None,
             "fees": float(fees), "count": len(rows)}
-
-
-def paid_to_hold(forward_pe: float | None, real_yield: float | None) -> tuple[float | None, float | None]:
-    """(earnings yield, earnings yield minus the real bond yield), as fractions; growth is ignored."""
-    if not forward_pe or forward_pe <= 0:
-        return None, None
-    earned = 1 / forward_pe
-    return earned, None if real_yield is None else earned - real_yield

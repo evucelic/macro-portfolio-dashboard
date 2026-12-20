@@ -7,7 +7,6 @@ import pytest
 
 from buysignal.portfolio import quotes
 from buysignal.portfolio.instruments import resolve
-from buysignal.portfolio.presentation import quote_block
 from buysignal.portfolio.store import PortfolioStore
 
 NOW = datetime(2026, 11, 5, 15, 30, tzinfo=timezone.utc)  # 16:30 Zagreb
@@ -67,18 +66,6 @@ def test_one_broken_listing_does_not_block_the_others(store, monkeypatch):
     assert priced == ["VUAA", "AVWS"]
 
 
-def test_the_pre_close_table_fits_a_phone_and_marks_cached_prices():
-    rows = [{"symbol": "VUAA", "price": 151.25, "currency": "USD", "change": -.1, "observed_at": "2026-11-05T15:25Z", "interval": "5m"},
-            {"symbol": "VWCG", "price": 61.05, "currency": "EUR", "change": .01, "observed_at": "2026-11-04T15:25Z", "interval": "5m",
-             "refresh_failed": True}]
-
-    text = quote_block(rows)
-
-    table = text.split("<pre>")[1].split("</pre>")[0]
-    assert max(map(len, table.splitlines())) <= 33
-    assert "* Cached: VWCG" in text and "VWCG 2026-11-04" in text
-
-
 def test_daily_history_survives_a_failed_refresh_marked_as_old(store):
     now = datetime(2026, 11, 13, 18, tzinfo=timezone.utc)
     frame = pd.DataFrame({"Close": [1.09, 1.10]}, index=pd.to_datetime(["2026-11-12", "2026-11-13"]).tz_localize("UTC"))
@@ -100,19 +87,3 @@ def test_the_checklist_log_takes_closes_only_from_a_download_made_now(store):
 
         assert quotes.session_closes(store, now=now) == {}  # a cached bar may have been taken while still trading
 
-
-def test_the_real_yield_is_cached_and_a_failed_refresh_keeps_the_last_value(store):
-    now = datetime(2026, 11, 13, 18, tzinfo=timezone.utc)
-    frame = pd.DataFrame({"date": pd.to_datetime(["2026-11-11", "2026-11-12"]), "value": [2.80, 2.86]})
-    with patch("buysignal.collectors.fred.fetch_series", return_value=frame):
-        assert quotes.real_yield(store, now=now) == (pytest.approx(.0286), "2026-11-12", False)
-    with patch("buysignal.collectors.fred.fetch_series", side_effect=TimeoutError("offline")):
-        assert quotes.real_yield(store, now=now + pd.Timedelta(days=1)) == (pytest.approx(.0286), "2026-11-12", True)
-
-
-def test_the_overlap_with_new_york_respects_holidays_and_weekends():
-    from buysignal.portfolio import sessions
-    start, end = sessions.us_overlap(datetime(2026, 11, 12, 9, tzinfo=timezone.utc), "LSE")
-    assert (start.hour, start.minute, end.hour, end.minute) == (14, 30, 16, 30)
-    assert sessions.us_overlap(datetime(2026, 11, 26, 9, tzinfo=timezone.utc), "XETR") is None   # Thanksgiving
-    assert sessions.us_overlap(datetime(2026, 11, 14, 9, tzinfo=timezone.utc), "XETR") is False  # a Saturday

@@ -184,3 +184,13 @@ def test_an_account_stored_before_the_history_read_existed_still_reads_older_yea
 
     assert asked[0][1] == first_day - timedelta(days=1)
     assert not sync.history_due(store)
+
+
+def test_holdings_and_cash_that_miss_ibkrs_total_are_flagged(store):
+    from buysignal.portfolio import account as acct
+    from tests.accounts import make_account
+    store.save_statement(STATEMENT, NOW)
+    account = make_account(store)
+    assert acct.reconcile(account) is None
+    account.nav[-1] = (account.nav[-1][0], account.nav[-1][1], account.nav[-1][2] + 400)
+    assert "differ from IBKR's total" in acct.reconcile(account)

@@ -10,7 +10,6 @@ import pandas as pd
 import yfinance as yf
 
 from buysignal.config import FETCH_JITTER_SEC, VIX_CSV, VIX_INTERVAL, VIX_LOOKBACK_DAYS, VIX_TICKER, LIVE_CACHE_TTL_SEC, YAHOO_TIMEOUT_SEC
-from buysignal.resources import FORCE_REFRESH
 from buysignal.collectors.cache import write_csv
 
 log = logging.getLogger(__name__)
@@ -127,7 +126,7 @@ def get_latest_vix(filepath: Path = VIX_CSV, now: pd.Timestamp | None = None) ->
     now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
     recent = filepath.exists() and time.time() - filepath.stat().st_mtime < LIVE_CACHE_TTL_SEC
     source_current = _vix_session_is_current(filepath, now)
-    if FORCE_REFRESH.get() or not recent or not source_current:
+    if not recent or not source_current:
         refresh_vix_cache(filepath)
     vix = load_latest_cached_vix(filepath)
     if vix is None:

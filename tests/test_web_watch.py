@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from buysignal.portfolio.store import PortfolioStore
-from buysignal.web import jobs, watch
+from buysignal.web import watch
 
 
 def test_refresh_fetches_stale_symbols_and_their_currency(tmp_path, monkeypatch):
@@ -42,7 +42,3 @@ def test_a_rebalanced_mix_returns_to_its_weights_each_month():
     mixed = watch.rebalanced({"A": up, "B": flat}, {"A": .5, "B": .5})
     assert mixed.iloc[0] == pytest.approx(1) and 1 < mixed.iloc[-1] < up.iloc[-1] / up.iloc[0]
 
-
-def test_the_glance_escapes_headlines():
-    text = jobs.glance_text({"total": 1234.5, "week": .01, "ytd": None}, [{"title": "<b>Fed</b> cuts"}])
-    assert "€1,234" in text and "&lt;b&gt;Fed" in text and "Checklist" not in text

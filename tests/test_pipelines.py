@@ -1,14 +1,10 @@
-import re
-
 import pytest
-"""End-to-end tests across the collector -> signal -> rendered message seam, network faked."""
+"""End-to-end tests across the collector -> cache -> signal seam, network faked."""
 
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from buysignal.telegram_bot import render, views
-from buysignal.signals.buy_signal import assess
 from buysignal.collectors import sectors, vix, yield_curve
 from buysignal.signals import market_signal, sector_signal, vix_signal, yield_curve_signal
 
@@ -58,25 +54,24 @@ def _score_against(path):
         return yield_curve_signal.score()
 
 
-def test_a_curve_without_the_policy_legs_renders_without_them(tmp_path):
+def test_a_curve_without_the_policy_legs_scores_without_them(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     _write_pre_schema_cache(path)
 
-    caption = views.panel_caption(_score_against(path), "yield_curve")
+    signal = _score_against(path)
 
-    assert "10-year minus 3-month" in caption
-    assert "2y − Fed rate" not in caption and "2y−Fed" not in caption
+    assert signal.metrics["policy_spread"] is None
 
 
-def test_refreshing_a_pre_schema_cache_puts_the_policy_column_in_the_report(tmp_path):
+def test_refreshing_a_pre_schema_cache_adds_the_policy_column(tmp_path):
     path = tmp_path / "yieldcurve.csv"
     _write_pre_schema_cache(path)
 
     assert _refresh(path) is None
 
-    caption = views.panel_caption(_score_against(path), "yield_curve")
+    signal = _score_against(path)
 
-    assert re.search(r"2y − Fed rate +" + re.escape(f"{_TWO_YEAR - _FED_FUNDS:+.2f}"), caption)
+    assert signal.metrics["policy_spread"] == pytest.approx(_TWO_YEAR - _FED_FUNDS)
 
 
 def test_a_refreshed_cache_no_longer_demands_a_refresh(tmp_path):
@@ -120,11 +115,6 @@ def test_a_market_download_reaches_the_signal_through_the_cache(tmp_path):
         signal = market_signal.score()
     assert signal.passes
     assert abs(signal.metrics["drawdown"] + .1) < 1e-12
-    report = render.signal_report(
-        assess([signal]),
-        [], pd.Timestamp("2026-01-01", tz="UTC").to_pydatetime(),
-    )
-    assert any("SPY -10.0% from 3-month high" in part.text for part in report.messages)
 
 
 def test_a_sector_fetch_reaches_the_signal_through_the_cache(tmp_path):

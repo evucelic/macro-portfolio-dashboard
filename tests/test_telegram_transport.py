@@ -8,107 +8,65 @@ from buysignal.telegram_bot import transport
 
 @pytest.fixture(autouse=True)
 def credentials(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:test-token")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "12345")
     monkeypatch.setattr(transport.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(transport, "_last_delivery_at", 0)
 
 
-def test_notify_started(monkeypatch):
-    sent = []
-    monkeypatch.setattr(transport, "send", lambda t: sent.append(t))
+class _Resp:
+    def __init__(self, status=200, body=None):
+        self.status_code, self._body = status, body or {"ok": True}
+
+    def json(self):
+        return self._body
+
+
+@pytest.fixture
+def posted(monkeypatch):
+    calls = []
+    monkeypatch.setattr(transport.requests, "post", lambda url, json=None, timeout=None: calls.append((url, json)) or _Resp())
+    return calls
+
+
+def test_send_posts_html_to_the_configured_chat(posted):
+    assert transport.send("<b>hi</b>", {"inline_keyboard": []}) is True
+    (url, payload), = posted
+    assert url.endswith("/bot123456:test-token/sendMessage")
+    assert payload["chat_id"] == "12345" and payload["parse_mode"] == "HTML" and payload["text"] == "<b>hi</b>"
+    assert payload["disable_notification"] is False and payload["reply_markup"] == {"inline_keyboard": []}
+
+
+def test_start_and_stop_notices_are_silent(posted):
     transport.notify_started()
-    assert sent == ["🟢 Runner started"]
-
-
-def test_notify_stopped(monkeypatch):
-    sent = []
-    monkeypatch.setattr(transport, "send", lambda t: sent.append(t))
     transport.notify_stopped()
-    assert sent == ["🔴 Runner stopped"]
+    assert [(p["text"], p["disable_notification"]) for _, p in posted] == [("🟢 Runner started", True), ("🔴 Runner stopped", True)]
 
 
-def test_send_posts_the_message_to_the_configured_chat(monkeypatch):
-    posted = {}
-
-    def fake_post(url, json=None, timeout=None):
-        posted["url"] = url
-        posted["json"] = json
-        return _ok()
-
-    monkeypatch.setattr(transport.requests, "post", fake_post)
-
-    transport.send("hello")
-
-    assert posted["url"].endswith("/bottest-token/sendMessage")
-    assert posted["json"]["chat_id"] == "12345"
-    assert posted["json"]["text"] == "hello"
-
-
-def test_send_photo_posts_the_png(monkeypatch):
-    posted = {}
-
-    def fake_post(url, data=None, files=None, timeout=None):
-        posted["url"] = url
-        posted["files"] = files
-        return _ok()
-
-    monkeypatch.setattr(transport.requests, "post", fake_post)
-
-    transport.send_photo(b"\x89PNG", "a caption")
-
-    assert posted["url"].endswith("/sendPhoto")
-    assert posted["files"]["photo"][1] == b"\x89PNG"
-
-
-def test_send_swallows_request_exception(monkeypatch, caplog):
-    def boom(*a, **k):
-        raise requests.exceptions.RequestException("fail")
-
+def test_a_request_error_is_logged_and_reported_as_undelivered(monkeypatch, caplog):
+    def boom(*args, **kwargs):
+        raise requests.exceptions.ConnectionError("down")
     monkeypatch.setattr(transport.requests, "post", boom)
-    transport.send("hi")  # must not raise
-    assert "Telegram sendMessage failed" in caplog.text
+    assert transport.send("x") is False
+    assert "sendMessage failed" in caplog.text
 
 
-def test_send_photo_swallows_request_exception(monkeypatch, caplog):
-    def boom(*a, **k):
-        raise requests.exceptions.RequestException("fail")
-
-    monkeypatch.setattr(transport.requests, "post", boom)
-    transport.send_photo(b"", "caption")  # must not raise
-    assert "Telegram sendPhoto failed" in caplog.text
+def test_a_rejected_message_is_undelivered(monkeypatch):
+    monkeypatch.setattr(transport.requests, "post", lambda *a, **k: _Resp(400, {"ok": False, "description": "Bad Request"}))
+    assert transport.send("x") is False
 
 
-def test_start_survives_a_failing_command_registration(monkeypatch, caplog):
-    def boom(*a, **k):
-        raise requests.exceptions.RequestException("fail")
-
-    threads = []
-    monkeypatch.setattr(transport.requests, "post", boom)
-    monkeypatch.setattr(transport.threading, "Thread", lambda **kw: _FakeThread(threads, **kw))
-
-    transport.start(lambda text: None)
-
-    assert "setMyCommands failed" in caplog.text
-    assert threads == ["started"]  # polling starts anyway
+def test_a_short_rate_limit_is_waited_out_once(monkeypatch):
+    replies = [_Resp(429, {"ok": False, "parameters": {"retry_after": 3}}), _Resp()]
+    monkeypatch.setattr(transport.requests, "post", lambda *a, **k: replies.pop(0))
+    assert transport.send("x") is True and replies == []
 
 
-class _FakeThread:
-    def __init__(self, started, target=None, args=(), daemon=None):
-        self._started = started
-
-    def start(self):
-        self._started.append("started")
+def test_a_long_rate_limit_leaves_the_message_for_later(monkeypatch):
+    monkeypatch.setattr(transport.requests, "post", lambda *a, **k: _Resp(429, {"ok": False, "parameters": {"retry_after": 600}}))
+    assert transport.send("x") is False
 
 
-def _ok():
-    class _Resp:
-        status_code = 200
-
-        def json(self):
-            return {"ok": True}
-
-        def raise_for_status(self):
-            return None
-
-    return _Resp()
+def test_quoted_error_text_never_carries_the_token(posted):
+    transport.send("failed calling https://api.telegram.org/bot123456:test-token/getMe")
+    assert "test-token" not in posted[0][1]["text"]

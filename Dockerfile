@@ -7,9 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     OMP_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 \
     NUMEXPR_NUM_THREADS=1 \
-    MPLCONFIGDIR=/tmp/buysignal-mpl \
-    XDG_CACHE_HOME=/tmp/buysignal-cache \
-    MPLBACKEND=Agg
+    XDG_CACHE_HOME=/tmp/buysignal-cache
 
 # chromium/chromium-driver: the Selenium scrapers (buysignal/collectors/chrome.py) need a real browser.
 RUN apt-get update && apt-get install -y --no-install-recommends \
