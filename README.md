@@ -1,73 +1,55 @@
 # macro-portfolio-dashboard
 
-My personal project for keeping an eye on my long-term ETF account without opening the broker app every day. It pulls the macro stuff I actually care about (VIX, Fed odds, margin debt, how far the S&P is off its high, earnings forecasts) and puts it next to my Interactive Brokers account, in a Telegram Mini App. A small bot sends me a short daily close and pings me when something's worth a look.
+I buy ETFs through Interactive Brokers for the long run, and before every buy I'd end up checking the same few things: where VIX is, what the market expects from the Fed, margin debt, how far the S&P is from its recent high, earnings forecasts. This puts all of that in one Telegram Mini App next to my IBKR account, so I'm not opening five tabs every time.
 
-It's read-only: it never trades. It just helps me decide when to put new cash in.
+It never places orders and there's no buy/sell signal anywhere, just the numbers.
 
 <p>
-  <img src="docs/home.png" width="260" alt="Home tab">
-  <img src="docs/crosshair.gif" width="260" alt="Dragging the crosshair across the VIX chart">
-  <img src="docs/returns.png" width="260" alt="Returns heat table">
+  <img src="docs/home.png" width="200" alt="Home tab">
+  <img src="docs/crosshair.gif" width="200" alt="Crosshair on the VIX chart">
+  <img src="docs/returns.png" width="200" alt="Returns table">
+  <img src="docs/portfolio.png" width="200" alt="Portfolio tab">
 </p>
 
-*Screenshots use made-up data.*
+(fake account in the screenshots)
 
-## What the bot sends me
+## Telegram
 
-The bot doesn't take commands. It only sends messages, and each one has a button that opens the right tab.
+You can't talk to the bot, it only sends:
 
-- **Daily close** at 22:30 on trading days: account value and day change, week and YTD, plus the S&P 500, Euro Stoxx 50 and VIX. It's silent unless something new happened.
-- **Pushes** when VIX crosses 22 or the S&P drops 5% below its 3-month high, and only once it's held for 2 hours. VIX ≥ 30 pings at most once a day.
-- **Reviews** on Sunday (the week) and on the 1st (the month): my current mix next to the indices.
-- **Events**, each said once:
-  - cash on the account that's enough for a share, with the whole-share plan;
-  - a fund I hold having an unusual day, with the headline;
-  - a lot turning tax-free soon;
-  - a goal that falls short in the bad case;
-  - a goal's sale coming up.
+- a daily close at 22:30 on trading days with the account value, day/week/YTD, S&P 500, Euro Stoxx 50 and VIX. Silent unless something new came up
+- a ping when VIX goes over 22 or the S&P drops 5% under its 3-month high, once that's held for two hours (VIX over 30 at most once a day)
+- a weekly review on Sunday evening and a monthly one on the 1st
 
-## The dashboard
+"Something new" means things like cash on the account that would buy a share, one of my funds having an unusual day (with the headline that probably explains it), a lot going tax-free within a week, a goal that comes up short in the bad case, or a goal's sale date getting close.
 
-<img src="docs/portfolio.png" width="260" align="right" alt="Portfolio tab">
+Every message has a button that opens the dashboard on the relevant tab.
 
-- **Home**: value, plan for the cash I have, goals, tax, headlines.
-- **Markets**: every reading against its own history; the S&P with headlines pinned to the days they hit; returns of my funds, indices, sectors, commodities and bonds as a ranked list or a heat table.
-- **Portfolio**:
-  - each fund in its own currency;
-  - "what if I'd bought X instead" with the same euros on the same days;
-  - mix vs target, which I can edit;
-  - tax lots and trades.
-- **Goals**: what the money is for, funded earliest-sale first, with a bad-case cone from past returns.
+## Dashboard
 
-Charts follow your finger. Tax follows Croatian rules: 12% on gains, FIFO, tax-free after two years.
+Home has the account, what I'd buy with the cash I have, goals and tax. Markets has each indicator with its own history, headlines pinned on the S&P chart, and a returns table for my funds, indices, sectors, commodities and bonds. Portfolio shows each fund in its own currency, my target mix (editable), tax lots, and what I'd have now if the same euros had gone into something else on the same days. Goals is money set aside for specific things, with a bad-case range from past returns.
 
-<br clear="right">
+Tax is Croatian: 12% on gains, FIFO, nothing after two years.
 
-## Where the data comes from
+## Data
 
-Yahoo Finance (prices, EPS estimates), CME FedWatch (scraped with headless Chrome), FINRA (margin debt), FRED (credit spread, yield curve), ECB (euro rates), a bunch of central bank and news RSS feeds, and IBKR's Flex Web Service for the account.
+Yahoo Finance, CME FedWatch (scraped with headless Chrome), FINRA, FRED, ECB, a bunch of RSS feeds, and IBKR's Flex Web Service for the account.
 
-Every NYSE session the readings get appended to `data/checklistlog.jsonl`. That file is never backfilled, so later I can check whether any of this actually helped.
+Each NYSE session gets appended to `data/checklistlog.jsonl` and never rewritten, so at some point I can check whether any of this was worth watching.
 
-## Locked down
+## Security
 
-It's just for me, so:
+The repo is public, the data isn't. The dashboard only opens with Telegram launch data signed for my bot and my user id, no older than 6 hours (1 hour for anything that writes), and too many bad signatures from one address get locked out for 10 minutes. The proxy forwards one long secret path and drops everything else. The web container has no internet access, a read-only filesystem, no Linux capabilities, and never sees `.env`. The IBKR Flex token can only download a report, and only from the server's IP.
 
-- **Bot**: send-only. It ignores incoming messages and has no commands.
-- **Dashboard access**: only opens with Telegram launch data signed for this bot, for my user id, from the last 6 h (1 h for edits). Repeated bad signatures get locked out.
-- **Network**: the proxy forwards only a secret path; everything else is dropped. The web container is on an internal network with no internet, a read-only filesystem and no capabilities, and never sees `.env`.
-- **IBKR**: the Flex token can only download a report, and it's IP-locked to the server.
-- **CI**: deploys only on pushes to `main`. Nothing runs on PRs.
-
-## Running it
+## Running
 
 ```sh
-docker compose up -d                       # bot + dashboard, settings in .env (see .env.example)
+docker compose up -d     # needs a .env, see .env.example
 .venv/bin/pytest -q
 docker compose run --rm --no-deps bot python -m scripts.check_ibkr
 docker compose run --rm --no-deps bot python -m scripts.check_sources [--browser] [--earnings]
 ```
 
-Pushing to `main` builds the image and deploys it to my server. `data/` (caches, `portfolio.sqlite3`, the checklist log) stays out of Git and the image.
+A push to `main` runs the tests, builds the image and deploys it to my server.
 
-Right now it's wired for my own account. Making it easy for someone else to set up is a later thing.
+Setup is built around my own account for now. If I ever make it usable for someone else it'll get proper instructions.
