@@ -1,9 +1,9 @@
 import pytest
 
-from buysignal.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.base import SubSignal
 from dataclasses import replace
 
-from buysignal.signals.buy_signal import assess
+from macro_portfolio_dashboard.signals.readings import assess
 
 
 @pytest.fixture(autouse=True)
@@ -16,9 +16,9 @@ def no_broker(monkeypatch):
 @pytest.fixture(autouse=True)
 def checklist_log_path(monkeypatch, tmp_path):
     """Keeps tests away from the real log in data/."""
-    from buysignal.analysis import checklist_log
+    from macro_portfolio_dashboard.analysis import checklist_log
 
-    from buysignal.telegram_bot import app
+    from macro_portfolio_dashboard.telegram_bot import app
 
     path = tmp_path / "checklistlog.jsonl"
     monkeypatch.setattr(checklist_log, "CHECKLIST_LOG", path)
@@ -36,7 +36,7 @@ def make_subsignal():
 
 
 @pytest.fixture
-def make_buy_signal():
+def make_readings():
     def _make(subsignals, state=None, missing_signals=None):
         result = assess(subsignals, missing_signals or [])
         return result if state is None else replace(result, state=state)

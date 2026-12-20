@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from buysignal.collectors import fed_rate
+from macro_portfolio_dashboard.collectors import fed_rate
 
 
 def snapshot(hike=.4, reference=375, fetched="2026-11-02T13:00:00+00:00"):

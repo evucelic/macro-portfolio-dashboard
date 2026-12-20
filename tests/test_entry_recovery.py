@@ -5,10 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from buysignal.collectors import entry
-from buysignal.signals import market_signal
-from buysignal.signals.base import SubSignal
-from buysignal.signals.buy_signal import assess
+from macro_portfolio_dashboard.collectors import entry
+from macro_portfolio_dashboard.signals import market_signal
+from macro_portfolio_dashboard.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.readings import assess
 
 NOW = pd.Timestamp('2026-11-05 02:02Z')  # 20:02 in Chicago
 
@@ -99,7 +99,7 @@ def test_single_bad_peer_value_does_not_reject_valid_spy():
 
 
 def test_unknown_prices_do_not_clear_an_existing_watch(monkeypatch):
-    from buysignal.telegram_bot import app
+    from macro_portfolio_dashboard.telegram_bot import app
     monkeypatch.setattr(app,'_state',app._State(seen=app.pushes.Seen(alerting=True)))
     monkeypatch.setattr(app.config,'DAILY_REPORT_HOUR_CT',-1)
     monkeypatch.setattr(app.runner,'macro_journal',lambda:type('Journal',(),{'unreported_failures':lambda self,now:[]})())

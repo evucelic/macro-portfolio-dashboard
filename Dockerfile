@@ -7,8 +7,9 @@ ENV PYTHONUNBUFFERED=1 \
     OMP_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 \
     NUMEXPR_NUM_THREADS=1 \
-    XDG_CACHE_HOME=/tmp/buysignal-cache
+    XDG_CACHE_HOME=/tmp/xdg-cache
 
+# Selenium needs a browser
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium chromium-driver \
     && rm -rf /var/lib/apt/lists/* \
@@ -23,4 +24,4 @@ COPY . .
 
 # not root, because of the browser; ./data has to belong to uid 1000
 USER bot
-CMD ["python", "-m", "buysignal"]
+CMD ["python", "-m", "macro_portfolio_dashboard"]
