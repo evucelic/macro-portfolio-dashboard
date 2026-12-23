@@ -14,6 +14,15 @@ services:
     pids_limit: 512
     # cleans up after crashed Chrome processes, they used to fill pids_limit until Chrome couldn't start
     init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # the loop logs every hour, so two hours without a line means it's stuck
+    healthcheck:
+      test: [CMD-SHELL, "test -n \"$$(find data/macro-portfolio-dashboard.log -mmin -130)\""]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
     logging:
       driver: json-file
       options:
@@ -39,9 +48,15 @@ services:
       - /tmp:size=64m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: ${WEB_MEMORY_LIMIT:-384m}
+    mem_limit: ${WEB_MEMORY_LIMIT:-256m}
     cpus: ${WEB_CPUS:-0.5}
     pids_limit: 64
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
     logging:
       driver: json-file
       options:
