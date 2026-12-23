@@ -82,6 +82,6 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           # The server's apphost-ssh resets the checkout to this commit, pulls its image, checks
-          # health and rolls back on failure (ops/apphost).
+          # health and rolls back on failure (evucelic/server).
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes "$SSH_USER@$HOST" \
             "deploy macro-portfolio-dashboard $GITHUB_SHA"
