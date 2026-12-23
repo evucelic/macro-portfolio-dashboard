@@ -78,5 +78,6 @@ jobs:
           umask 077 && mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # the server pulls this commit's image and rolls back if it isn't healthy
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes "$SSH_USER@$HOST" \
             "deploy macro-portfolio-dashboard $GITHUB_SHA"
