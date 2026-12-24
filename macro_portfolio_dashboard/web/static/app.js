@@ -2,6 +2,7 @@
 (() => {
   const tg = window.Telegram && window.Telegram.WebApp;
   const initData = tg && tg.initData ? tg.initData : "";
+  const demo = "demo" in document.documentElement.dataset;
   const $ = (id) => document.getElementById(id);
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const state = { view: "home", data: {}, open: {}, ranges: {}, horizon: "m1", group: "Indices", pf: { range: "MAX", on: [] } };
@@ -712,7 +713,8 @@
   }
 
   // boot
-  if (!initData) { gate("<p>Open this from the bot's Dashboard button in Telegram.</p>"); return; }
-  const startView = (tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("view");
+  if (demo) document.querySelector(".top").insertAdjacentHTML("beforebegin", '<p class="demo">Demo: real market data, invented account. <a href="https://github.com/evucelic/macro-portfolio-dashboard">Source</a></p>');
+  else if (!initData) { gate("<p>Open this from the bot's Dashboard button in Telegram.</p>"); return; }
+  const startView = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("view");
   show(VIEWS[startView] ? startView : "home");
 })();

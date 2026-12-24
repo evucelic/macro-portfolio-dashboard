@@ -4,6 +4,8 @@ I buy ETFs through Interactive Brokers for the long run, and before every buy I'
 
 It never places orders and there's no buy/sell signal anywhere, just the numbers.
 
+**[Try the demo](https://demo.eugen-vucelic.from.hr)**: real market data, invented account.
+
 <p>
   <img src="docs/home.png" width="200" alt="Home tab">
   <img src="docs/crosshair.gif" width="200" alt="Crosshair on the VIX chart">
@@ -41,7 +43,7 @@ Each NYSE session gets appended to `data/checklistlog.jsonl` and never rewritten
 
 ## Security
 
-The repo is public, the data isn't. The dashboard only opens with Telegram launch data signed for my bot and my user id, no older than 6 hours (1 hour for anything that writes), and too many bad signatures from one address get locked out for 10 minutes. The proxy forwards one long secret path and drops everything else. The web container has no internet access, a read-only filesystem, no Linux capabilities, and never sees `.env`. The IBKR Flex token can only download a report, and only from the server's IP.
+The repo is public, the data isn't. The dashboard only opens with Telegram launch data signed for my bot and my user id, no older than 6 hours (1 hour for anything that writes), and too many bad signatures from one address get locked out for 10 minutes. The proxy forwards one long secret path and drops everything else. The web container has no internet access, a read-only filesystem, no Linux capabilities, and never sees `.env`. The demo is a separate container that mounts nothing but `public/`, where the bot puts market data by a fixed list. The IBKR Flex token can only download a report, and only from the server's IP.
 
 ## Running
 

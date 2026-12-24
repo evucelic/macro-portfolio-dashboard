@@ -18,7 +18,7 @@ from macro_portfolio_dashboard.collectors import headlines
 from macro_portfolio_dashboard.schedule import market_hours
 from macro_portfolio_dashboard.signals import readings
 from macro_portfolio_dashboard.telegram_bot import digest, transport
-from macro_portfolio_dashboard.web import account as web_account, api as web_api, auth, watch
+from macro_portfolio_dashboard.web import account as web_account, api as web_api, auth, demo, watch
 
 log = logging.getLogger(__name__)
 DIGEST_FILE = config.DATA_DIR / "web" / "digest.json"
@@ -129,6 +129,7 @@ def start(store, account) -> None:
         read = account(store())
         web_account.write_status(list(read.notes))
         watch.refresh(store())
+        demo.export(store())
 
     _api = web_api.Api(store, account, headlines=lambda a, b: headlines.between(a, b), fed=web_account.fed,
                        checklist=lambda: readings.compute_signal(allow_refresh=False))
