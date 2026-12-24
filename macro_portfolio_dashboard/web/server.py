@@ -1,6 +1,3 @@
-"""Serves the page and its JSON API to the owner. Caddy handles HTTPS and only passes on the secret path,
-everything else is a 404 or 401.
-"""
 from __future__ import annotations
 
 from http import HTTPStatus
@@ -30,7 +27,8 @@ HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", 
 
 
 class Settings:
-    def __init__(self, key: bytes, owner_id: int, prefix: str = ""):
+    def __init__(self, key: bytes, owner_id: int, prefix: str = "", public: bool = False):
+        self.public = public
         self.key, self.owner_id = key, int(owner_id or 0)
         self.prefix = "/" + prefix.strip("/") if prefix.strip("/") else ""
 
@@ -62,8 +60,17 @@ class _Throttle:
             self._fails.setdefault(who, []).append(now)
 
 
+def _demo_page(page: bytes) -> bytes:
+    """Without Telegram's script."""
+    lines = [line for line in page.splitlines(keepends=True) if b"telegram-web-app.js" not in line]
+    return b"".join(lines).replace(b"<html ", b"<html data-demo ", 1)
+
+
 def make_handler(api, settings: Settings, static: Path = STATIC):
     files = _files(static)
+    if settings.public:
+        page, kind = files["index.html"]
+        files["index.html"] = _demo_page(page), kind
     slots = threading.BoundedSemaphore(MAX_PARALLEL)
     throttle = _Throttle()
 
@@ -97,6 +104,8 @@ def make_handler(api, settings: Settings, static: Path = STATIC):
             return (forwarded.split(",")[-1].strip() or self.client_address[0])[:64]
 
         def _authorised(self, max_age: int) -> bool:
+            if settings.public:
+                return True
             who, now = self._client(), time.time()
             if throttle.blocked(who, now):
                 self._json(HTTPStatus.TOO_MANY_REQUESTS, {"error": "too many attempts"})
