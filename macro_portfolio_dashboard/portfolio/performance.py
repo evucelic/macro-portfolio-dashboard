@@ -8,7 +8,8 @@ import pandas as pd
 
 def flows(deposits, index: pd.DatetimeIndex) -> pd.Series:
     """Net deposits per day. One on a day without a value moves to the next."""
-    series = pd.Series({pd.Timestamp(day): float(amount) for day, amount in deposits}, dtype=float)
+    deposits = list(deposits)   # two funds can be bought on the same day
+    series = pd.Series([float(amount) for _, amount in deposits], index=pd.DatetimeIndex([pd.Timestamp(day) for day, _ in deposits]), dtype=float)
     if series.empty or len(index) == 0:
         return pd.Series(0., index=index)
     positions = index.searchsorted(series.index)
