@@ -45,3 +45,11 @@ def test_the_target_mix_is_bought_with_each_deposit_and_keeps_its_cash_share():
 
     assert list(value.round(6)) == [100., 150., 135.]
 
+
+
+def test_two_buys_on_one_day_both_count():
+    index = pd.bdate_range("2026-01-05", periods=3)
+    flat = pd.Series(10., index=index)
+    buys = [("2026-01-05", 100.), ("2026-01-05", 50.), ("2026-01-06", 25.)]
+    assert performance.flows(buys, index).tolist() == [150., 25., 0.]
+    assert performance.same_deposits_in(flat, buys, index).tolist() == [150., 175., 175.]
