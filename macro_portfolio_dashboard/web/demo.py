@@ -1,38 +1,31 @@
-"""A public copy of the dashboard over an invented market and account: `python -m macro_portfolio_dashboard.web.demo`.
+"""The dashboard over an invented market and account, as plain files: `python -m macro_portfolio_dashboard.web.demo FOLDER`.
 
-It runs in a container of its own that mounts nothing and never sees the real account. The market comes from
-invented.py; the account is made up here, from monthly deposits spent at its closes.
+Every reply the page can ask for is worked out here and written next to it, so the demo needs no server. The market
+comes from invented.py; the account is made up here, from monthly deposits spent at its closes.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-import logging
-import os
+import json
 from pathlib import Path
-import tempfile
-import threading
-import time
+import re
+import shutil
+import sys
 
 import pandas as pd
 
+from macro_portfolio_dashboard import config
 from macro_portfolio_dashboard.broker.flex import Position, Statement, Trade
 from macro_portfolio_dashboard.collectors import headlines
 from macro_portfolio_dashboard.portfolio import goals, instruments, quotes
 from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 from macro_portfolio_dashboard.web import account, api as web_api, invented, server
 
-log = logging.getLogger("macro_portfolio_dashboard.web.demo")
-
-CHECK_EVERY = 300
-
 START, OPENING, MONTHLY, FEE = date(2025, 1, 2), 3000., 450., 1.25
 TARGETS = {"VUAA": 55, "VWCG": 20, "AVWS": 20, "CASH": 5}
 _LISTED = {"LSE": "LSEETF", "XETR": "IBIS2"}   # as IBKR names the exchanges
-# What the page asks for when each tab first opens.
-VIEWS = (("home", {}), ("markets", {}), ("portfolio", {"range": "MAX"}), ("goals", {}))
-CALCULATORS = ("calc/buy", "calc/sell")
-MAX_REPLIES = 256
 
 
 def _money(value: float, digits: int = 2) -> Decimal:
@@ -91,75 +84,46 @@ def fill(store: PortfolioStore, now: datetime) -> None:
     store.save_goal(goals.parse(f"Car 6000 {year + 1}-06", now.date()))
 
 
-def _key(name: str, params: dict) -> tuple:
-    return (name, *sorted(params.items()))
+def replies(api: web_api.Api) -> Iterator[tuple[str, dict]]:
+    """Every request the page can make, with its reply."""
+    markets = api.get("markets", {})
+    yield "home", api.get("home", {})
+    yield "markets", markets
+    yield "goals", api.get("goals", {})
+    for span in web_api.RANGES:
+        yield f"portfolio?range={span}", api.get("portfolio", {"range": span})
+    charts = [row["id"] for group in markets["returns"] for row in group["rows"]] + [row["id"] for row in markets["fx"]]
+    for chart in charts + ["r:" + reading["id"] for reading in markets["readings"]]:
+        for span in web_api.RANGES:
+            yield f"series?id={chart}&range={span}", api.get("series", {"id": chart, "range": span})
 
 
-class Demo:
-    """The dashboard's API over the invented day: calculators answer, nothing can be saved."""
-
-    def __init__(self):
-        self._loaded, self._api, self._folder = None, None, None
-        self._replies: dict = {}
-        self._lock = threading.Lock()
-
-    def reload(self, now: datetime | None = None) -> bool:
-        """Move on to the next day, if it has begun."""
-        now = now or datetime.now(timezone.utc)
-        day = invented.through(now)
-        if day == self._loaded:
-            return False
-        invented.write_files(now)
-        folder = tempfile.TemporaryDirectory(prefix="demo-", ignore_cleanup_errors=True)
-        store = PortfolioStore(Path(folder.name) / "portfolio.sqlite3")
-        fill(store, now)
-        ready = web_api.Api(lambda: store, account.read, headlines=headlines.between, checklist=account.checklist, fed=account.fed)
-        # worked out before anyone asks: together they take many seconds on the server's share of a processor
-        replies = {_key(*view): ready.get(*view) for view in VIEWS}
-        with self._lock:
-            # the folder before goes once nothing refers to it
-            self._api, self._folder, self._loaded, self._replies = ready, folder, day, replies
-        return True
-
-    def get(self, name: str, params: dict):
-        api = self._api
-        if api is None:
-            raise RuntimeError("the demo is still starting")
-        key = _key(name, params)
-        with self._lock:
-            if key in self._replies:
-                return self._replies[key]
-        reply = api.get(name, params)
-        with self._lock:
-            if len(self._replies) >= MAX_REPLIES:
-                self._replies.clear()
-            if api is self._api:
-                self._replies[key] = reply
-        return reply
-
-    def post(self, name: str, body: dict):
-        if name not in CALCULATORS:
-            raise ValueError("Nothing is saved in the demo")
-        if self._api is None:
-            raise RuntimeError("the demo is still starting")
-        return self._api.post(name, body)
-
-    def watch(self) -> None:
-        while True:
-            try:
-                if self.reload():
-                    log.info("Demo moved on to %s", self._loaded)
-            except Exception:
-                log.exception("Demo reload failed")
-            time.sleep(CHECK_EVERY)
+def file_name(request: str) -> str:
+    """The same name that app.js makes from a request in the demo."""
+    return re.sub(r"[^\w.-]", "_", request, flags=re.ASCII) + ".json"
 
 
-def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    demo = Demo()
-    threading.Thread(target=demo.watch, name="demo-reload", daemon=True).start()
-    server.serve(demo, server.Settings(b"", 0, public=True), "0.0.0.0", int(os.environ.get("DASHBOARD_PORT", "8080")))
+def page() -> str:
+    """The page marked as the demo, without Telegram's script, which only a launch from Telegram needs."""
+    lines = (server.STATIC / "index.html").read_text().splitlines(keepends=True)
+    return "".join(line for line in lines if "telegram-web-app.js" not in line).replace("<html ", "<html data-demo ", 1)
+
+
+def build(folder: Path, now: datetime | None = None) -> None:
+    now = now or datetime.now(timezone.utc)
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if any(config.DATA_DIR.iterdir()):
+        raise SystemExit(f"{config.DATA_DIR} is not empty, and the invented files would replace what the bot stored there")
+    invented.write_files(now)
+    store = PortfolioStore(config.DATA_DIR / "portfolio.sqlite3")
+    fill(store, now)
+    api = web_api.Api(lambda: store, account.read, headlines=headlines.between, checklist=account.checklist, fed=account.fed)
+    shutil.copytree(server.STATIC, folder / "static", ignore=shutil.ignore_patterns("index.html"))
+    (folder / "index.html").write_text(page())
+    (folder / "api").mkdir()
+    for request, reply in replies(api):
+        (folder / "api" / file_name(request)).write_text(json.dumps(reply, allow_nan=False, separators=(",", ":"), default=str))
 
 
 if __name__ == "__main__":
-    main()
+    build(Path(sys.argv[1]))

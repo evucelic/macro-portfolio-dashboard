@@ -55,6 +55,10 @@
 
   class Expired extends Error {}
   async function api(path, body) {
+    if (demo) {   // no server: web/demo.py wrote each reply into a file named after its request
+      if (body) throw new Error("Not in the demo");
+      path = decodeURIComponent(path).replace(/[^\w.-]/g, "_") + ".json";
+    }
     const response = await fetch("api/" + path, {
       method: body ? "POST" : "GET", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
       headers: { Accept: "application/json", Authorization: "tma " + initData, ...(body ? { "Content-Type": "application/json" } : {}) },

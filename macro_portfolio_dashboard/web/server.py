@@ -1,7 +1,5 @@
 """The dashboard's HTTP front: a fixed set of static files and a JSON API, all behind the owner's Telegram launch data.
 
-Only the demo, which holds no real account, sets `public` and answers anyone.
-
 Caddy terminates TLS and forwards only the secret path prefix here, over a docker network with no internet route.
 Anything outside the prefix, any unknown file and any unsigned API call gets a bare 404 or 401.
 """
@@ -34,8 +32,7 @@ HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", 
 
 
 class Settings:
-    def __init__(self, key: bytes, owner_id: int, prefix: str = "", public: bool = False):
-        self.public = public
+    def __init__(self, key: bytes, owner_id: int, prefix: str = ""):
         self.key, self.owner_id = key, int(owner_id or 0)
         self.prefix = "/" + prefix.strip("/") if prefix.strip("/") else ""
 
@@ -67,17 +64,8 @@ class _Throttle:
             self._fails.setdefault(who, []).append(now)
 
 
-def _demo_page(page: bytes) -> bytes:
-    """The page marked as the demo, without Telegram's script, which only a launch from Telegram needs."""
-    lines = [line for line in page.splitlines(keepends=True) if b"telegram-web-app.js" not in line]
-    return b"".join(lines).replace(b"<html ", b"<html data-demo ", 1)
-
-
 def make_handler(api, settings: Settings, static: Path = STATIC):
     files = _files(static)
-    if settings.public:
-        page, kind = files["index.html"]
-        files["index.html"] = _demo_page(page), kind
     slots = threading.BoundedSemaphore(MAX_PARALLEL)
     throttle = _Throttle()
 
@@ -111,8 +99,6 @@ def make_handler(api, settings: Settings, static: Path = STATIC):
             return (forwarded.split(",")[-1].strip() or self.client_address[0])[:64]
 
         def _authorised(self, max_age: int) -> bool:
-            if settings.public:
-                return True
             who, now = self._client(), time.time()
             if throttle.blocked(who, now):
                 self._json(HTTPStatus.TOO_MANY_REQUESTS, {"error": "too many attempts"})
