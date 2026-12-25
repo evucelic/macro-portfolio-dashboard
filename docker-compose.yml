@@ -8,7 +8,6 @@ services:
       - LIVE_CACHE_TTL_SEC=${LIVE_CACHE_TTL_SEC:-300}
     volumes:
       - ./data:/app/data   # kept across deploys
-      - ./public:/app/public
     # enough for pandas and Chrome together
     mem_limit: ${BOT_MEMORY_LIMIT:-1g}
     cpus: ${BOT_CPUS:-0.75}
@@ -69,8 +68,6 @@ services:
     image: ghcr.io/evucelic/macro-portfolio-dashboard:${IMAGE_TAG:-latest}
     container_name: macro-portfolio-dashboard-demo
     command: ["python", "-m", "macro_portfolio_dashboard.web.demo"]
-    volumes:
-      - ./public:/app/public:ro
     networks: [dashboard]
     read_only: true
     tmpfs:

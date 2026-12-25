@@ -12,5 +12,3 @@ scripts/
 ops/
 data-server/
 .impeccable/
-public/*
-!public/.gitkeep

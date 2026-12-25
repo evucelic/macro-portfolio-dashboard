@@ -2,34 +2,24 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-import json
 import logging
 import os
 from pathlib import Path
-import shutil
-import sqlite3
 import tempfile
 import threading
 import time
 
 import pandas as pd
 
-from macro_portfolio_dashboard import config
 from macro_portfolio_dashboard.broker.flex import Position, Statement, Trade
 from macro_portfolio_dashboard.collectors import headlines
 from macro_portfolio_dashboard.portfolio import goals, instruments, quotes
 from macro_portfolio_dashboard.portfolio.store import PortfolioStore
-from macro_portfolio_dashboard.web import account, api as web_api, server, watch
+from macro_portfolio_dashboard.web import account, api as web_api, invented, server
 
 log = logging.getLogger("macro_portfolio_dashboard.web.demo")
 
-PUBLIC = config.ROOT / "public"
-QUOTES = "quotes.json"
-FILES = (config.VIX_CSV, config.VIX_HISTORY_CSV, config.FEDWATCH_CSV, config.FEDWATCH_HISTORY_CSV, config.MARGIN_DEBT_CSV,
-         config.SECTORS_CSV, config.SECTOR_COMPANIES_CSV, config.MARKET_DAILY_CSV, config.CREDIT_CSV, config.YIELD_CURVE_CSV)
-EXPORT_EVERY = 3600
 CHECK_EVERY = 300
-RETRY_EVERY = 15
 
 START, OPENING, MONTHLY, FEE = date(2025, 1, 2), 3000., 450., 1.25
 TARGETS = {"VUAA": 55, "VWCG": 20, "AVWS": 20, "CASH": 5}
@@ -37,44 +27,6 @@ _LISTED = {"LSE": "LSEETF", "XETR": "IBIS2"}   # IBKR's names
 VIEWS = (("home", {}), ("markets", {}), ("portfolio", {"range": "MAX"}), ("goals", {}))
 CALCULATORS = ("calc/buy", "calc/sell")
 MAX_REPLIES = 256
-
-
-def _keys() -> list[str]:
-    funds = [key for i in instruments.DEFAULTS for key in (i.symbol, i.symbol + ":daily")]
-    watched = [watch.key(s) for s in (*watch.BY_SYMBOL, *(s for s, _, _ in watch.COMPARISONS))]
-    rates = [watch.fx_key(c) for c in watch.FX]
-    return list(dict.fromkeys([*funds, *watched, *rates, "EURUSD:fx", *(s + ":bench" for s in quotes.BENCHMARKS.values())]))
-
-
-def _replace(path: Path, write) -> None:
-    temp = path.with_name(path.name + ".tmp")
-    write(temp)
-    os.replace(temp, path)
-
-
-def _copy_headlines(target: Path) -> None:
-    target.unlink(missing_ok=True)
-    source, copy = sqlite3.connect(headlines.DB, timeout=10), sqlite3.connect(target)
-    try:
-        source.backup(copy)
-    finally:
-        source.close(), copy.close()
-
-
-def export(store, folder: Path = PUBLIC, now: float | None = None) -> bool:
-    now = time.time() if now is None else now
-    done = folder / QUOTES
-    if done.exists() and now - done.stat().st_mtime < EXPORT_EVERY:
-        return False
-    folder.mkdir(parents=True, exist_ok=True)
-    for path in FILES:
-        if path.exists():
-            _replace(folder / path.name, lambda temp, path=path: shutil.copyfile(path, temp))
-    if headlines.DB.exists():
-        _replace(folder / headlines.DB.name, _copy_headlines)
-    found = {key: payload for key in _keys() if (payload := store.quote(key))}
-    _replace(done, lambda temp: temp.write_text(json.dumps(found, allow_nan=False)))
-    return True
 
 
 def _money(value: float, digits: int = 2) -> Decimal:
@@ -121,8 +73,8 @@ def statement(closes: dict[str, pd.Series], eurusd: pd.Series, now: datetime) ->
     return Statement("EUR", first - timedelta(days=1), last.date(), now, positions, tuple(trades), {"EUR": _money(cash)}, tuple(nav), tuple(deposits))
 
 
-def fill(store: PortfolioStore, cached: dict, now: datetime) -> None:
-    for key, payload in cached.items():
+def fill(store: PortfolioStore, now: datetime) -> None:
+    for key, payload in invented.quote_cache(now).items():
         store.save_quote(key, payload)
     closes, _ = quotes.daily_closes(store, now=now, refresh=False)
     eurusd, _ = quotes.eurusd_history(store, now=now, refresh=False)
@@ -138,35 +90,30 @@ def _key(name: str, params: dict) -> tuple:
 
 
 class Demo:
-    def __init__(self, public: Path = PUBLIC):
-        self._public, self._loaded, self._api, self._folder = public, None, None, None
+    def __init__(self):
+        self._loaded, self._api, self._folder = None, None, None
         self._replies: dict = {}
         self._lock = threading.Lock()
 
-    def reload(self) -> bool:
-        try:
-            stamp = (self._public / QUOTES).stat().st_mtime_ns
-        except FileNotFoundError:
+    def reload(self, now: datetime | None = None) -> bool:
+        now = now or datetime.now(timezone.utc)
+        day = invented.through(now)
+        if day == self._loaded:
             return False
-        if stamp == self._loaded:
-            return False
-        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        for path in (*FILES, headlines.DB):
-            if (self._public / path.name).exists():
-                _replace(path, lambda temp, path=path: shutil.copyfile(self._public / path.name, temp))
+        invented.write_files(now)
         folder = tempfile.TemporaryDirectory(prefix="demo-", ignore_cleanup_errors=True)
         store = PortfolioStore(Path(folder.name) / "portfolio.sqlite3")
-        fill(store, json.loads((self._public / QUOTES).read_text()), datetime.now(timezone.utc))
+        fill(store, now)
         ready = web_api.Api(lambda: store, account.read, headlines=headlines.between, checklist=account.checklist, fed=account.fed)
         replies = {_key(*view): ready.get(*view) for view in VIEWS}
         with self._lock:
-            self._api, self._folder, self._loaded, self._replies = ready, folder, stamp, replies
+            self._api, self._folder, self._loaded, self._replies = ready, folder, day, replies
         return True
 
     def get(self, name: str, params: dict):
         api = self._api
         if api is None:
-            raise RuntimeError("no market data exported yet")
+            raise RuntimeError("the demo is still starting")
         key = _key(name, params)
         with self._lock:
             if key in self._replies:
@@ -183,17 +130,17 @@ class Demo:
         if name not in CALCULATORS:
             raise ValueError("Nothing is saved in the demo")
         if self._api is None:
-            raise RuntimeError("no market data exported yet")
+            raise RuntimeError("the demo is still starting")
         return self._api.post(name, body)
 
     def watch(self) -> None:
         while True:
             try:
                 if self.reload():
-                    log.info("Demo loaded the latest export")
+                    log.info("Demo moved on to %s", self._loaded)
             except Exception:
                 log.exception("Demo reload failed")
-            time.sleep(CHECK_EVERY if self._api else RETRY_EVERY)
+            time.sleep(CHECK_EVERY)
 
 
 def main() -> None:

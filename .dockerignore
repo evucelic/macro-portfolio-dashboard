@@ -1,6 +1,5 @@
 .venv/
 data/
-public/
 .git/
 __pycache__/
 .env
