@@ -88,7 +88,8 @@ def _heat_row(sid: str, name: str, closes: pd.Series, today: date) -> dict | Non
 
 
 def _day(value) -> str:
-    return f"{pd.Timestamp(value):%-d %b %y}"
+    day = pd.Timestamp(value)
+    return f"{day.day} {day:%b %y}"
 
 
 def _iso(value) -> str | None:

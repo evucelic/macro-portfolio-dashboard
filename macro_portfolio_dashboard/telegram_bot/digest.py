@@ -41,7 +41,8 @@ def _pct(value: float | None, spec: str = "+.1%") -> str:
 
 
 def _day(value) -> str:
-    return pd.Timestamp(value).strftime("%-d %b")
+    day = pd.Timestamp(value)
+    return f"{day.day} {day:%b}"
 
 
 def close_due(local: datetime, sent: str | None) -> bool:
@@ -161,7 +162,7 @@ def review(result: Readings, holdings: pd.Series | None, total: float | None, pe
     year = end.replace(month=1, day=1)
     if period == "week":
         start = spy.loc[end - pd.Timedelta(days=end.weekday()):].index[0]
-        title = f"<b>Week</b> · {start:%-d %b}–{end:%-d %b %Y}"
+        title = f"<b>Week</b> · {_day(start)}–{_day(end)} {end:%Y}"
         labels, anchors = ("Week", "MTD", "YTD"), (start, end.replace(day=1), year)
     else:
         start = end.replace(day=1)
@@ -178,7 +179,7 @@ def review(result: Readings, holdings: pd.Series | None, total: float | None, pe
             continue
         rows.append((label, *["—" if base is None else _pct(closes.iloc[-1] / base - 1) for base in bases]))
         if closes.index[-1].normalize() < end:
-            notes.append(f"{label} to {closes.index[-1]:%-d %b}")
+            notes.append(f"{label} to {_day(closes.index[-1])}")
     lines = [title + (f" · {_eur(total)}" if total is not None else ""), _table(rows)]
     if vix is not None and len(vix.loc[:end]):
         vix = vix.loc[:end]
