@@ -713,7 +713,7 @@
   }
 
   // boot
-  if (demo) document.querySelector(".top").insertAdjacentHTML("beforebegin", '<p class="demo">Demo: real market data, invented account. <a href="https://github.com/evucelic/macro-portfolio-dashboard">Source</a></p>');
+  if (demo) document.querySelector(".top").insertAdjacentHTML("beforebegin", '<p class="demo">Demo: the prices, news and account are all invented. <a href="https://github.com/evucelic/macro-portfolio-dashboard">Source</a></p>');
   else if (!initData) { gate("<p>Open this from the bot's Dashboard button in Telegram.</p>"); return; }
   const startView = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("view");
   show(VIEWS[startView] ? startView : "home");

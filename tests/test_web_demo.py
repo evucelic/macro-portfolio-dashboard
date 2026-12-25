@@ -1,80 +1,96 @@
-"""The public demo: only listed market data leaves the bot, the account is invented, and nothing can be changed."""
-from datetime import datetime, timezone
+"""The public demo: the market and the account are invented, it needs nothing from the bot, and nothing can be changed."""
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 import json
-import os
-import sqlite3
+import socket
+import subprocess
+import sys
 import threading
 
-import numpy as np
 import pandas as pd
 import pytest
 
 from macro_portfolio_dashboard import config
+from macro_portfolio_dashboard.collectors import headlines
 from macro_portfolio_dashboard.portfolio import instruments
-from macro_portfolio_dashboard.portfolio.store import PortfolioStore
-from macro_portfolio_dashboard.web import demo, server, watch
-from tests.accounts import STATEMENT
+from macro_portfolio_dashboard.web import demo, invented, server, watch
 
-NOW = datetime(2026, 11, 18, 7, tzinfo=timezone.utc)
-DAYS = pd.bdate_range("2024-06-03", "2026-11-17")
+NOW = datetime.now(timezone.utc)
 
 
-@pytest.fixture(autouse=True)
-def restore_instruments():
-    yield
+@pytest.fixture(scope="module")
+def running(tmp_path_factory):
+    """The demo on its first day, with every collector's file in a folder of its own and no network."""
+    folder = tmp_path_factory.mktemp("demo")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(config, "DATA_DIR", folder)
+        for name, path in list(vars(config).items()):
+            if name.endswith("_CSV"):
+                patch.setattr(config, name, folder / path.name)
+        patch.setattr(headlines, "DB", folder / "headlines.sqlite3")
+        site = demo.Demo()
+        assert site.reload(NOW)
+        yield site
     instruments.set_current(None)
 
 
-@pytest.fixture
-def real(tmp_path):
-    """The bot's store: the owner's account beside the market data."""
-    store = PortfolioStore(tmp_path / "bot" / "portfolio.sqlite3")
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    connect = socket.socket.connect
 
-    def cache(key, start, end, **meta):
-        closes = {d.strftime("%Y-%m-%d"): float(v) for d, v in zip(DAYS, np.linspace(start, end, len(DAYS)))}
-        store.save_quote(key, {"retrieved_at": NOW.isoformat(), "last_attempt": NOW.isoformat(), **meta, "closes": closes})
-    for symbol, price in (("VUAA", 100), ("VWCG", 40), ("AVWS", 20)):
-        cache(symbol + ":daily", price, price * 1.3)
-        store.save_quote(symbol, {"symbol": symbol, "price": price * 1.3, "retrieved_at": NOW.isoformat(), "last_attempt": NOW.isoformat()})
-    cache("EURUSD:ecb", 1.05, 1.15)
-    cache("EURUSD:fx", 1.05, 1.15)
-    cache(watch.key("^GSPC"), 5000, 6800, currency="USD")
-    cache("SECRET:daily", 1, 2)
-    cache(watch.key("SECRET.DE"), 1, 2, currency="EUR")
-    store.save_statement(STATEMENT, NOW)
-    store.set_targets({"VUAA": 70, "SECRET.DE": 30})
-    return store
+    def local(self, address):
+        assert address[0] == "127.0.0.1", address
+        return connect(self, address)
+    monkeypatch.setattr(socket.socket, "connect", local)
 
 
-@pytest.fixture
-def running(real, tmp_path, monkeypatch):
-    """The demo over an export of `real`, in folders of its own."""
-    folder = tmp_path / "export"
-    assert demo.export(real, folder)
-    scratch = tmp_path / "scratch"
-    monkeypatch.setattr(config, "DATA_DIR", scratch)
-    monkeypatch.setattr(demo, "FILES", ())
-    monkeypatch.setattr(demo.headlines, "DB", scratch / "headlines.sqlite3")
-    site = demo.Demo(folder)
-    assert site.reload()
-    return site
+def test_a_day_once_drawn_never_changes():
+    later = invented.through(NOW)
+    earlier = later - timedelta(days=40)
+    for symbol in ("^GSPC", "VUAA", "SXR8.DE", "^VIX", "^TNX"):
+        before, after = invented.closes(symbol, earlier), invented.closes(symbol, later)
+        assert len(after) > len(before) and after[: len(before)].equals(before), symbol
 
 
-def test_the_export_holds_listed_market_data_and_nothing_of_the_account(real, tmp_path):
-    folder = tmp_path / "export"
-    assert demo.export(real, folder)
-    assert {p.name for p in folder.iterdir()} <= {demo.QUOTES, "headlines.sqlite3", *(p.name for p in demo.FILES)}
-    text = (folder / demo.QUOTES).read_text()
-    assert set(json.loads(text)) <= set(demo._keys()) and "VUAA:daily" in text and "SECRET" not in text
+def test_every_series_the_dashboard_reads_is_there(running):
+    store = running._api._store()
+    wanted = [*(watch.key(s) for s in watch.wanted(None)), *(watch.fx_key(c) for c in watch.FX), "EURUSD:fx"]
+    assert [key for key in wanted if not store.quote(key)] == []
 
 
-def test_the_export_is_refreshed_hourly(real, tmp_path):
-    folder = tmp_path / "export"
-    assert demo.export(real, folder)
-    written = (folder / demo.QUOTES).stat().st_mtime
-    assert not demo.export(real, folder, written + 60)
-    assert demo.export(real, folder, written + demo.EXPORT_EVERY)
+FRESH = """
+import json, socket, sys
+from pathlib import Path
+from macro_portfolio_dashboard import config
+config.DATA_DIR = Path(sys.argv[1])
+for name, path in list(vars(config).items()):
+    if name.endswith("_CSV"):
+        setattr(config, name, config.DATA_DIR / path.name)
+def refuse(self, address):
+    raise AssertionError(f"the demo has no network: {address}")
+socket.socket.connect = refuse
+from macro_portfolio_dashboard.web import demo
+site = demo.Demo()
+site.reload()
+print(json.dumps({name: site.get(name, params) for name, params in demo.VIEWS}))
+"""
+
+
+def test_a_fresh_demo_has_no_gaps(tmp_path):
+    """A new data source needs an invented counterpart, or the demo shows it as missing."""
+    # an interpreter of its own: the collectors take their file paths from config when they are imported
+    done = subprocess.run([sys.executable, "-c", FRESH, str(tmp_path)], cwd=config.ROOT, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    views = json.loads(done.stdout.strip().splitlines()[-1])
+    markets, home = views["markets"], views["home"]
+    assert [r["id"] for r in markets["readings"] if r.get("missing")] == []
+    assert not markets.get("issues") and not home.get("issues")
+    assert markets["earnings"]["industries"] and not markets["earnings"]["stale"] and markets["news"]
+
+
+def test_headlines_say_they_are_examples(running):
+    items = headlines.between(NOW - timedelta(days=30), NOW + timedelta(minutes=1))
+    assert items and all(i["title"].startswith("Example: ") and not i["url"] for i in items)
 
 
 def test_the_invented_accounts_books_balance(running):
@@ -89,22 +105,16 @@ def test_the_invented_accounts_books_balance(running):
     assert store.nav()[0][2] == 0 and store.history_complete()
 
 
-def test_the_demo_shows_the_invented_account_not_the_owners(running, real):
-    home = running.get("home", {})
-    assert home["portfolio"]["total"] == pytest.approx(running._api._store().nav()[-1][2], rel=.02)
-    assert {t["trade_id"] for t in running._api._store().trades()}.isdisjoint(t["trade_id"] for t in real.trades())
-
-
 def test_the_main_views_are_ready_before_the_first_visitor(running, monkeypatch):
     monkeypatch.setattr(running._api, "get", None)
     assert all(running.get(*view) for view in demo.VIEWS)
 
 
-def test_a_newer_export_replaces_the_account_and_its_replies(running):
+def test_the_next_day_replaces_the_account_and_its_replies(running):
     before = running.get("home", {})
-    assert running.get("home", {}) is before and not running.reload()
-    os.utime(running._public / demo.QUOTES, (2e9, 2e9))
-    assert running.reload() and running.get("home", {}) is not before
+    assert running.get("home", {}) is before and not running.reload(NOW)
+    assert running.reload(NOW - timedelta(days=7)) and running.get("home", {}) is not before
+    assert running.reload(NOW)
 
 
 @pytest.fixture
@@ -140,16 +150,3 @@ def test_the_calculators_answer_but_nothing_is_saved(call, running):
 
 def test_the_owners_dashboard_stays_closed_by_default():
     assert server.Settings(b"k", 1).public is False
-
-
-def test_headlines_are_copied_whole(tmp_path, monkeypatch):
-    source = tmp_path / "headlines.sqlite3"
-    monkeypatch.setattr(demo.headlines, "DB", source)
-    demo.headlines.connect().close()
-    demo._copy_headlines(tmp_path / "copy")
-    assert sqlite3.connect(tmp_path / "copy").execute("SELECT count(*) FROM items").fetchone() == (0,)
-
-
-def test_every_market_data_file_reaches_the_demo():
-    """A new one goes into demo.FILES, or the demo shows no data for it."""
-    assert set(demo.FILES) == {path for name, path in vars(config).items() if name.endswith("_CSV")}

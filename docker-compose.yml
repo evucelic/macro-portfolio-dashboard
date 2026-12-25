@@ -8,7 +8,6 @@ services:
       - LIVE_CACHE_TTL_SEC=${LIVE_CACHE_TTL_SEC:-300}
     volumes:
       - ./data:/app/data   # persists the CSV caches, the refresh journal and the log across redeploys
-      - ./public:/app/public   # market data for the demo; tracked, so docker does not create it as root
     # Catch a leak before it degrades the host, without firing on legitimate work: the bot
     # holds pandas and then drives a headless Chrome over the CME pages.
     mem_limit: ${BOT_MEMORY_LIMIT:-1g}
@@ -69,14 +68,11 @@ services:
         max-file: "3"
     restart: unless-stopped
 
-  # The public demo: an invented account over the market data the bot exports to ./public, which is all it
-  # mounts. /app/data is its own scratch space, not the host's.
+  # The public demo: an invented market and account. It mounts nothing; /app/data is its own scratch space.
   demo:
     image: ghcr.io/evucelic/macro-portfolio-dashboard:${IMAGE_TAG:-latest}
     container_name: macro-portfolio-dashboard-demo
     command: ["python", "-m", "macro_portfolio_dashboard.web.demo"]
-    volumes:
-      - ./public:/app/public:ro
     networks: [dashboard]
     read_only: true
     tmpfs:
