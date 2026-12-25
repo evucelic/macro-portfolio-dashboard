@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import os
 from urllib.parse import urlencode
 
 import pytest
@@ -49,4 +50,5 @@ def test_the_bot_leaves_only_the_derived_key_owner_readable(tmp_path, monkeypatc
     auth.write_key(TOKEN, path)
     assert auth.read_key(path) == KEY
     assert TOKEN not in path.read_text()
-    assert path.stat().st_mode & 0o077 == 0 and path.parent.stat().st_mode & 0o077 == 0
+    if os.name == "posix":   # not on Windows
+        assert path.stat().st_mode & 0o077 == 0 and path.parent.stat().st_mode & 0o077 == 0
