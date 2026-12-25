@@ -1,0 +1,19 @@
+# Monthly updates to the pinned actions, base image and dependencies, each a week old at least.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    # requirements.txt is resolved for Python 3.11.
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
