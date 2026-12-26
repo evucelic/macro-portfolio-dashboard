@@ -1,5 +1,3 @@
-"""Only the owner's freshly signed Mini App launch reads or writes; everything else gets a fixed file set under the secret prefix."""
-
 import hashlib
 import hmac
 import json
@@ -54,7 +52,7 @@ def test_the_bot_leaves_only_the_derived_key_owner_readable(tmp_path, monkeypatc
     auth.write_key(TOKEN, path)
     assert auth.read_key(path) == KEY
     assert TOKEN not in path.read_text()
-    if os.name == "posix":   # Windows has no such permission bits
+    if os.name == "posix":   # not on Windows
         assert path.stat().st_mode & 0o077 == 0 and path.parent.stat().st_mode & 0o077 == 0
 
 

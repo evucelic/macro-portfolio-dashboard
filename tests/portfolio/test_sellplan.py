@@ -1,4 +1,3 @@
-"""Raising a net amount by selling whole shares, first in first out, at the least tax plus fees."""
 from datetime import date
 from itertools import product
 import random

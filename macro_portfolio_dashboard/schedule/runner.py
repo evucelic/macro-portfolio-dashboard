@@ -1,4 +1,4 @@
-"""Scheduling: when to refresh collectors and compute the checklist, one tick per hour."""
+"""Hourly loop: refreshes the data and computes the checklist."""
 
 import logging
 import sys
@@ -31,15 +31,13 @@ def _never() -> bool:
 
 @dataclass(frozen=True)
 class MacroCollector:
-    """A refreshable macro cache, with an optional rule that asks for a refresh before its daily turn."""
-
     name: str
     update: Callable[[], str | None]
     demands_refresh: Callable[[], bool] = field(default=_never)
 
 
 def _macro_collectors() -> list[MacroCollector]:
-    """Collectors in run order, cheapest first, so a browser that won't start costs only FedWatch, which needs it."""
+    """Cheapest first, so a broken browser only costs FedWatch."""
     from macro_portfolio_dashboard.collectors import credit, fed_rate, ibkr, margin_debt, sectors, vix, yield_curve
 
     return [
@@ -63,7 +61,7 @@ _journal_lock = Lock()
 
 
 def macro_journal() -> RefreshJournal:
-    """The process-wide refresh journal, opened on first use; locked because two threads may ask first."""
+    """Locked, two threads may ask first."""
     global _journal
     with _journal_lock:
         if _journal is None:
@@ -90,7 +88,6 @@ def _refresh_macro(
     now: datetime | None = None,
     only: Collection[str] | None = None,
 ) -> list[tuple[str, str]]:
-    """Refresh each due collector (every one with force=True, or those in `only`); return (name, error) per failure."""
     journal = macro_journal() if journal is None else journal
     now = now_et(now)
 
@@ -111,7 +108,7 @@ def _refresh_macro(
 
 
 def _any_due(now: datetime | None = None) -> bool:
-    """Whether any collector is due; a rule that raises counts as due, so the refresh path reports it."""
+    """A rule that raises counts as due, so the refresh reports it."""
     now = now_et(now)
     for collector in _macro_collectors():
         try:
@@ -124,7 +121,7 @@ def _any_due(now: datetime | None = None) -> bool:
 
 
 def tick(now: datetime | None = None):
-    """One scheduled cycle: the checklist result, or None when neither the NYSE nor VIX is active."""
+    """None when neither the NYSE nor VIX is active."""
     now = now_et(now)
     session = market_session(now)
     if session == CLOSED and not vix_active_window(now):
@@ -138,8 +135,8 @@ def tick(now: datetime | None = None):
     if session_driven or vix_driven or _any_due(now):
         for name, error in refresh_macro(now=now):
             log.warning("refresh failed: %s: %s", name, error)
-        # Report the refreshed macro snapshot in this tick, not one hour later.
-        # The first computation already fetched VIX/market data; reuse those caches.
+        # so this tick already has the new data
+        # VIX and market data were just fetched, use the cache
         result = compute_signal(allow_refresh=False)
 
     report(result, session, now)
@@ -158,14 +155,12 @@ def report(result, session: str, now: datetime | None = None) -> None:
 
 
 def _seconds_until_next_boundary(interval_sec: float) -> float:
-    """Seconds to the next wall-clock multiple of interval_sec, so ticks land on the hour."""
     if interval_sec <= 0:
         return interval_sec
     return interval_sec - (wall_time() % interval_sec)
 
 
 def run_forever(interval_sec: float = TICK_INTERVAL_SEC, on_tick=None) -> None:
-    """Tick on wall-clock boundaries; on_tick(result, error) runs after each attempt, and failures are logged."""
     log.info("Runner starting: tick every %.0fm (Ctrl+C to stop).", interval_sec / 60)
     try:
         while True:
@@ -188,7 +183,7 @@ def run_forever(interval_sec: float = TICK_INTERVAL_SEC, on_tick=None) -> None:
 if __name__ == "__main__":
     from macro_portfolio_dashboard import logs
 
-    logs.configure()  # __main__.py does this for the long-running process; do it for the CLI too
+    logs.configure()  # __main__.py does this too, this is for the CLI
     if "--loop" in sys.argv:
         run_forever()
     else:

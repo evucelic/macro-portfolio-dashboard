@@ -1,5 +1,3 @@
-"""Tests for signals/*.py: every state-machine branch, both passing and failing, per module."""
-
 from unittest.mock import patch
 
 import pandas as pd
@@ -244,13 +242,13 @@ def test_sector_extreme_all_growing():
         (5e9, "5.00B"),
         (3e6, "3.00M"),
         (999, "999"),
-        (1e12, "1.00T"),  # exact trillion boundary, inclusive
-        (1e9, "1.00B"),  # exact billion boundary, inclusive
-        (1e6, "1.00M"),  # exact million boundary, inclusive
-        (999_999_999_999, "1000.00B"),  # just under the trillion boundary -> stays in B
-        (999_999_999, "1000.00M"),  # just under the billion boundary -> stays in M
-        (999_999, "999,999"),  # just under the million boundary -> plain number
-        (-2.5e12, "-2.50T"),  # negative market cap: sign preserved, magnitude drives the unit
+        (1e12, "1.00T"),
+        (1e9, "1.00B"),
+        (1e6, "1.00M"),
+        (999_999_999_999, "1000.00B"),
+        (999_999_999, "1000.00M"),
+        (999_999, "999,999"),
+        (-2.5e12, "-2.50T"),
     ],
 )
 def test_human_cap_units(value, expected):
@@ -276,7 +274,7 @@ def test_format_industry_trend_icon_zero_is_not_growth():
 
 
 def _spread_df(spreads, policy=None, start="2026-01-01"):
-    """Daily history holding one constant value per bucket; the last one is still filling."""
+    """One value per 3-week block, the last one is still filling."""
     begin = pd.Timestamp(start)
     rows = []
     for index, value in enumerate(spreads):
@@ -301,9 +299,9 @@ def _curve(spreads, policy=None):
     ([0.99, 0.5], "flat"),
     ([0.0, 0.5], "flat"),                    # zero is not inverted
     ([-0.2, 0.5], "inverted"),
-    ([-1.0, -1.0, -1.2], "deep_inversion"),  # two complete deep buckets
-    ([-0.3, -1.5, -1.5], "inverted"),        # one deep complete bucket is not enough
-    ([0.5, -2.0], "flat"),                   # the bucket still filling is not judged
+    ([-1.0, -1.0, -1.2], "deep_inversion"),  # two full blocks
+    ([-0.3, -1.5, -1.5], "inverted"),        # one isn't enough
+    ([0.5, -2.0], "flat"),                   # still filling
     ([-2.0], "flat"),
 ])
 def test_yield_curve_state_comes_from_complete_three_week_buckets(buckets, state):
@@ -371,7 +369,7 @@ REQUIRED = ("vix", "fed_rate", "margin_debt", "market_dip", "sector")
 
 
 def _checklist(passing=REQUIRED, missing=(), stale=(), context=()):
-    """The five conditions: those in `passing` pass, `missing` are left out, `stale` are marked stale."""
+    """`missing` are left out, `stale` are marked stale."""
     subs = [SubSignal(name, 0.0, "x", "", passes=name in passing, metrics={"stale": True} if name in stale else {})
             for name in REQUIRED if name not in missing]
     return assess([*subs, *context])
@@ -452,10 +450,7 @@ def _scoring(outcome):
 
 
 def _compute(monkeypatch, allow_refresh=True, **overrides):
-    """Compute the checklist with every condition passing, except what this test names.
-
-    Each override is a SubSignal to return, an Exception to raise, or a score() replacement.
-    """
+    """Each override is a SubSignal, an exception to raise or a score() replacement."""
     outcomes = {module: _sub(name, advisory=name not in REQUIRED) for module, name in _SIGNAL_MODULES.items()}
     outcomes.update(overrides)
 

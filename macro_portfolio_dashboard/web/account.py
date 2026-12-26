@@ -1,7 +1,4 @@
-"""The account as the web process sees it: the bot's last IBKR statement and cached prices, never a fetch.
-
-The bot refreshes the caches on its own schedule and leaves its notes (failed reads, token expiry) in STATUS.
-"""
+"""The account from what the bot stored. Nothing is fetched here."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -19,7 +16,7 @@ STALE_AFTER_SEC = 2 * 86400
 
 
 def write_status(notes: list[str], now: datetime | None = None) -> None:
-    """Bot side: what its last account read had to say."""
+    """Called by the bot after it reads the account."""
     STATUS.parent.mkdir(parents=True, exist_ok=True)
     temp = STATUS.with_suffix(".tmp")
     temp.write_text(json.dumps({"at": (now or datetime.now(timezone.utc)).isoformat(), "notes": notes}))
@@ -62,7 +59,6 @@ def read(store, now: datetime | None = None) -> acct.Account:
 
 
 def fed() -> tuple[pd.DataFrame | None, bool]:
-    """The latest FedWatch snapshot and whether it is past the bot's own freshness limit."""
     from macro_portfolio_dashboard.collectors import fed_rate
     try:
         return fed_rate.latest_fedwatch(), False
@@ -74,6 +70,5 @@ def fed() -> tuple[pd.DataFrame | None, bool]:
 
 
 def checklist():
-    """The five conditions from cached readings only."""
     from macro_portfolio_dashboard.signals import readings
     return readings._compute_signal(None, allow_refresh=False)

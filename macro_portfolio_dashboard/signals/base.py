@@ -1,4 +1,4 @@
-"""What every reading is made of, and where it sits in its own past: descriptive, never a forecast."""
+"""What an indicator is made of and where it sits in its own history."""
 
 from __future__ import annotations
 
@@ -11,19 +11,19 @@ NONE = "none"
 SOFT = "soft"
 STRONG = "strong"
 
-MIN_OBSERVATIONS = 120  # below this a percentile says more about the sample than the reading
+MIN_OBSERVATIONS = 120  # too few for a percentile
 
 
 @dataclass
 class SubSignal:
-    name: str             # "vix", "fed_rate", "margin_debt", "market_dip", "sector", "credit", ...
-    score: float          # signal-specific numeric diagnostic
-    state: str            # free-form label, e.g. none/soft/strong (vix) or cutting/flat/hiking (fed)
-    detail: str           # one-line account for the log
+    name: str             # "vix", "fed_rate", "margin_debt", ...
+    score: float
+    state: str            # none/soft/strong for vix, cutting/flat/hiking for the Fed
+    detail: str
     passes: bool = False
-    advisory: bool = False    # context: shown beside the checklist, never one of its conditions
-    observed_at: str | None = None  # source observation date/time, not cache write time
-    metrics: dict = field(default_factory=dict)  # structured facts used by reports and charts
+    advisory: bool = False    # shown next to the checklist, not part of it
+    observed_at: str | None = None  # when the source measured it, not when it was saved
+    metrics: dict = field(default_factory=dict)
     history: pd.DataFrame | None = field(default=None, repr=False, compare=False)
 
 
@@ -33,7 +33,6 @@ def _clean(values) -> np.ndarray:
 
 
 def share_at_or_below(values, current: float) -> float | None:
-    """Fraction of past observations at or below the current one."""
     array = _clean(values)
     if len(array) < MIN_OBSERVATIONS or current is None or not np.isfinite(current):
         return None
@@ -41,7 +40,7 @@ def share_at_or_below(values, current: float) -> float | None:
 
 
 def usual_range(values) -> tuple[float, float] | None:
-    """The middle half of past observations (25th to 75th percentile)."""
+    """25th to 75th percentile."""
     array = _clean(values)
     if len(array) < MIN_OBSERVATIONS:
         return None
@@ -50,7 +49,6 @@ def usual_range(values) -> tuple[float, float] | None:
 
 
 def describe(values, current: float, dates=None) -> dict:
-    """Percentile, usual range and the first observation date, as plain JSON-safe facts."""
     facts = {"percentile": share_at_or_below(values, current), "usual_low": None, "usual_high": None, "since": None}
     band = usual_range(values)
     if band:

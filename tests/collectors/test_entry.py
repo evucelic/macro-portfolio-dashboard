@@ -1,5 +1,3 @@
-"""Daily index history: drawdown geometry, reconciliation after revisions, and recovery from partial or failed downloads."""
-
 import json
 from unittest.mock import patch
 
@@ -13,7 +11,6 @@ from macro_portfolio_dashboard.signals.readings import assess
 
 
 def at(moment):
-    """Run a test as if it were `moment`."""
     return patch.object(entry, "_utc_now", lambda: pd.Timestamp(moment))
 
 
@@ -139,7 +136,7 @@ def frame(values):
 def test_incremental_prices_rebase_the_retained_prefix_after_a_dividend():
     old = frame(np.linspace(80, 100, 250))
     new = old.tail(5).copy() * .98
-    # Today's price move is not an adjustment anchor.
+    # today's move isn't an adjustment
     new.iloc[-1] = old.iloc[-1] * 1.05
     merged = entry._merge_series(old.SPY, new.SPY)
     assert len(merged) == 250
@@ -213,7 +210,7 @@ def test_existing_cache_acquires_european_history_once_without_repeated_full_dow
     assert len(entry.entry_history(path).EURO50.dropna()) == 250
 
 
-NOW = pd.Timestamp('2026-11-05 02:02Z')  # Nov 4, 20:02 Chicago; user's end-of-day case
+NOW = pd.Timestamp('2026-11-05 02:02Z')  # 20:02 in Chicago
 
 
 def history(end='2026-11-03'):

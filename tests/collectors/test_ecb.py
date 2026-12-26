@@ -1,4 +1,3 @@
-"""ECB reference rates: parsed by day, refused when malformed, and cached like the other daily series."""
 import pandas as pd
 import pytest
 

@@ -1,4 +1,3 @@
-"""Reading an Interactive Brokers Flex statement: what is parsed, refused and never leaked."""
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -23,7 +22,7 @@ IN_PROGRESS = envelope("<Status>Fail</Status><ErrorCode>1019</ErrorCode>"
 
 
 class FakeIbkr:
-    """Answers each GET with the next queued body (or raises it), and remembers what was asked."""
+    """Answers each GET with the next body, or raises it."""
 
     def __init__(self, *answers):
         self.answers = list(answers)

@@ -1,5 +1,3 @@
-"""The checklist log: one line per session, never rewritten, readable after a torn write."""
-
 import json
 from datetime import datetime, timezone
 

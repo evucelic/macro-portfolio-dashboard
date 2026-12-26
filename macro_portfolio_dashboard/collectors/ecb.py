@@ -1,4 +1,4 @@
-"""ECB euro reference rates (published about 16:00 CET each TARGET business day), from the ECB data API."""
+"""ECB euro reference rates, published around 16:00 CET."""
 from __future__ import annotations
 
 from io import StringIO
@@ -12,7 +12,7 @@ URL = "https://data-api.ecb.europa.eu/service/data/EXR/D.{currency}.EUR.SP00.A"
 
 
 def reference_rates(currency: str = "USD", start: str = "2015-01-01", timeout: int = 30) -> pd.Series:
-    """Units of `currency` per euro by day, ascending; raises on a malformed or implausible reply."""
+    """Units of `currency` per euro by day."""
     response = requests.get(URL.format(currency=currency), timeout=timeout, headers={"User-Agent": USER_AGENT},
                             params={"format": "csvdata", "startPeriod": start, "detail": "dataonly"})
     response.raise_for_status()

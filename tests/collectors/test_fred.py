@@ -1,5 +1,3 @@
-"""FRED through its API, and the yield curve cache built from three of its series."""
-
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -14,12 +12,12 @@ def _obs(*rows):
     return [{"realtime_start": "2026-08-21", "realtime_end": "2026-08-21", "date": d, "value": v} for d, v in rows]
 
 
-_FRED_OBS = _obs(("2026-08-18", "0.85"), ("2026-08-19", "."),   # market holiday: FRED's blank
+_FRED_OBS = _obs(("2026-08-18", "0.85"), ("2026-08-19", "."),   # holiday, FRED leaves it blank
                  ("2026-08-20", "0.82"), ("2026-08-21", "0.86"))
 _FRED_SERIES_OBS = {
     "T10Y3M": _FRED_OBS,
     "DGS2": _obs(("2026-08-18", "3.90"), ("2026-08-20", "3.88"), ("2026-08-21", "3.92")),
-    # Fed funds publishes a business day behind, so its last observation is missing here.
+    # fed funds comes a business day later
     "DFF": _obs(("2026-08-18", "4.33"), ("2026-08-20", "4.33")),
 }
 
@@ -31,7 +29,6 @@ def _mock_fred_response(observations=_FRED_OBS):
 
 
 def _mock_fred_get(url, params=None, timeout=None, headers=None):
-    """requests.get stand-in serving each FRED series id its own observations."""
     return _mock_fred_response(_FRED_SERIES_OBS[params["series_id"]])
 
 
@@ -93,7 +90,6 @@ def test_update_yield_curve_data_writes_cache(tmp_path):
 
 
 def _failing_policy_leg(series_id, label):
-    """fetch_series_with_retries stand-in: the curve fetches fine, the 2y leg is down."""
     if series_id == "T10Y3M":
         return pd.DataFrame({"date": [pd.Timestamp("2026-08-21")], "value": [0.86]}), None
     return None, "HTTPError: 503"

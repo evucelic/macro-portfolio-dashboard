@@ -1,4 +1,3 @@
-"""The morning message, alerts and reviews: literal inputs in, Telegram HTML out."""
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -171,7 +170,7 @@ def test_the_week_review_measures_each_column_from_a_fixed_start():
     holdings[pd.Timestamp("2026-11-27")] = 102.
     text = _review("week", date(2026, 11, 29), holdings)
     assert text.startswith("<b>Week</b> 23 Nov–27 Nov 2026, €24,310")
-    assert "Current mix  +2.0%      —      —" in text   # holdings start mid-November: no month or year base
+    assert "Current mix  +2.0%      —      —" in text   # the holdings start mid-November
     assert "S&amp;P 500     +10.0% +16.1% +30.6%" in text   # from Fri 20 Nov, 30 Oct and 31 Dec closes
 
 
@@ -189,4 +188,4 @@ def test_the_week_review_opens_with_what_each_fund_made():
 def test_the_euros_of_a_review_stop_on_the_same_day_as_its_percentages():
     mix = pd.Series([1300., 1310., 1330.], index=pd.to_datetime(["2026-11-20", "2026-11-23", "2026-11-26"]))
     lines = _review("week", date(2026, 11, 29), mix, funds()).split("\n")
-    assert lines[1] == "<b>+€15</b>: VUAA +€10, VWCG +€5"   # closes of the 23rd; the funds' 27th is after the mix's last day
+    assert lines[1] == "<b>+€15</b>: VUAA +€10, VWCG +€5"   # the mix ends on the 23rd

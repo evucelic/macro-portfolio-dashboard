@@ -1,7 +1,5 @@
-"""The dashboard's HTTP front: a fixed set of static files and a JSON API, all behind the owner's Telegram launch data.
-
-Caddy terminates TLS and forwards only the secret path prefix here, over a docker network with no internet route.
-Anything outside the prefix, any unknown file and any unsigned API call gets a bare 404 or 401.
+"""Serves the page and its JSON API to the owner. Caddy handles HTTPS and only passes on the secret path,
+everything else is a 404 or 401.
 """
 from __future__ import annotations
 
@@ -21,7 +19,7 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 MAX_BODY = 8192
 MAX_PARALLEL = 8
-FAILS_ALLOWED, FAIL_WINDOW = 10, 600   # per client address: then 429 until the window passes
+FAILS_ALLOWED, FAIL_WINDOW = 10, 600   # per address, then 429
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 CSP = ("default-src 'none'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
@@ -38,7 +36,7 @@ class Settings:
 
 
 def _files(static: Path) -> dict[str, tuple[bytes, str]]:
-    """Every servable file, read once: requests never touch the filesystem."""
+    """Read once, so a request never opens a file."""
     result = {}
     for path in static.rglob("*"):
         if path.is_file() and path.suffix in TYPES:
@@ -72,9 +70,9 @@ def make_handler(api, settings: Settings, static: Path = STATIC):
     class Handler(BaseHTTPRequestHandler):
         server_version = "-"
         sys_version = ""
-        timeout = 15   # a client that stalls mid-request loses its thread after this
+        timeout = 15   # drop clients that stall
 
-        def log_message(self, fmt, *args):  # the default writes every request line to stderr
+        def log_message(self, fmt, *args):  # the default logs every request
             pass
 
         def version_string(self):
@@ -120,7 +118,6 @@ def make_handler(api, settings: Settings, static: Path = STATIC):
             return False
 
         def _route(self) -> str | None:
-            """The path inside the prefix, or None for anything outside it."""
             path = urlsplit(self.path).path
             if not settings.prefix:
                 return path

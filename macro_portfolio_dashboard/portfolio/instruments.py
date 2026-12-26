@@ -1,6 +1,5 @@
-"""The owner's listings, read from the IBKR statement, with three defaults before the first one.
-
-The trading currency is the listing's, not the fund's: VUAA is a dollar listing in London.
+"""The listings from the IBKR statement, with three defaults before the first one. The currency is the listing's:
+VUAA trades in dollars in London.
 """
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ class Instrument:
     name: str = ""
 
 
-# Before the first IBKR statement: the listings confirmed by the owner on 2026-11-14.
+# used until the first IBKR statement
 DEFAULTS = (
     Instrument('VUAA', 'VUAA.L', 'LSE', 'USD', 'Vanguard S&P 500 (Acc)'),
     Instrument('VWCG', 'VWCG.DE', 'XETR', 'EUR', 'Vanguard FTSE Developed Europe (Acc)'),
@@ -36,14 +35,13 @@ EXCHANGES = {
     'BATS': ('XNYS', '', 'New York'), 'AMEX': ('XNYS', '', 'New York'),
 }
 CALENDAR_NAMES = {calendar: name for calendar, _, name in EXCHANGES.values()}
-CASH = 'CASH'  # a target weight for cash kept uninvested
+CASH = 'CASH'  # share to keep in cash
 
 _lock = threading.Lock()
 _current: tuple[Instrument, ...] | None = None
 
 
 def from_listing(symbol: str, exchange: str, currency: str, name: str = '') -> Instrument:
-    """An instrument from IBKR's symbol and listing exchange; an unknown exchange keeps no calendar."""
     known = _KNOWN.get(symbol)
     if known and known.currency == currency:
         return known
@@ -57,7 +55,7 @@ def all() -> tuple[Instrument, ...]:  # noqa: A001 - reads as instruments.all()
 
 
 def set_current(items) -> None:
-    """Replace the listings in use; None restores the defaults."""
+    """None goes back to the defaults."""
     global _current
     with _lock:
         _current = None if items is None else tuple(dict((i.symbol, i) for i in items).values())
@@ -67,7 +65,7 @@ _YAHOO = re.compile(r"[A-Z0-9^][A-Z0-9.\-=]{0,14}")
 
 
 def target_key(symbol: str) -> str:
-    """A held listing's symbol, or a listing not held yet by its Yahoo symbol (VWCE.DE), for the target mix."""
+    """Listings not held yet go by their Yahoo symbol."""
     symbol = symbol.strip().upper()
     try:
         return resolve(symbol).symbol
@@ -78,7 +76,6 @@ def target_key(symbol: str) -> str:
 
 
 def held_key(symbol: str) -> str:
-    """A target named by a Yahoo symbol becomes the listing's own symbol once it is held."""
     return next((i.symbol for i in all() if i.yahoo.upper() == symbol.upper()), symbol)
 
 

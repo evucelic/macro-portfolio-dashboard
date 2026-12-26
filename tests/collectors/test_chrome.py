@@ -1,5 +1,3 @@
-"""A Chrome session is always quit and its profile removed."""
-
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -14,7 +12,6 @@ def _chromedriver_log_in_tmp(tmp_path, monkeypatch):
 
 
 def test_chrome_session_removes_its_profile_dir_when_the_body_raises():
-    """A crashed session never deletes its own profile; left alone they pile up in /tmp."""
     driver = MagicMock()
     with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver) as chrome_cls:
         with pytest.raises(ValueError):
@@ -44,7 +41,6 @@ def test_chrome_session_quits_the_driver_when_the_body_raises():
 
 
 def test_chrome_session_quits_the_driver_when_the_timeout_setting_raises():
-    """A failure after the browser starts must still quit it, or a chrome process is left behind."""
     driver = MagicMock()
     driver.set_page_load_timeout.side_effect = RuntimeError("session not created")
     with patch("macro_portfolio_dashboard.collectors.chrome.webdriver.Chrome", return_value=driver):

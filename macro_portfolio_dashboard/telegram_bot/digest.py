@@ -1,10 +1,5 @@
-"""What the bot writes on its own schedule.
-
-- daily: the morning after a US session. Markets, Fed odds, macro headlines, next dates. Nothing about the account.
-- alerts: only what is new on the account (cash to invest, an unusual day, a lot turning tax-free, a goal near its sale).
-- reviews: the account's week on Sunday and month on the 1st.
-
-The daily arrives without a sound, so a sound means the account.
+"""The bot's messages: markets every morning after a US session (without a sound), alerts for the account, and a
+review on Sundays and on the 1st.
 """
 from __future__ import annotations
 
@@ -17,26 +12,26 @@ import pandas as pd
 from macro_portfolio_dashboard.signals.readings import Readings
 from macro_portfolio_dashboard.telegram_bot.transport import esc, minus
 
-DAILY_FROM, DAILY_UNTIL = time(7, 30), time(12)   # local: US closing stories are in; a restart later in the day sends nothing
+DAILY_FROM, DAILY_UNTIL = time(7, 30), time(12)   # local time, the US close is in by then
 ALERT_HOURS = range(8, 22)
 REVIEW_HOUR = 20
-MOVE_Z = 2.                   # an unusual day for the account, in its own recent volatility
-MOVE_GAP_DAYS = 7             # after one, only a bigger one is announced for this long
-MOVE_AGE_DAYS = 4             # a Friday's move is still news on Monday
-FREE_DAYS = 7                 # a lot turning tax-free is announced this far ahead
-SELL_DAYS = 30                # a goal's sale is announced this far ahead
-MIN_ODDS = .05                # a Fed outcome below this, now and a week ago, is left out
+MOVE_Z = 2.                   # in units of its own recent volatility
+MOVE_GAP_DAYS = 7             # days until a smaller one is reported again
+MOVE_AGE_DAYS = 4             # so Friday's move still counts on Monday
+FREE_DAYS = 7                 # days ahead
+SELL_DAYS = 30                # days ahead
+MIN_ODDS = .05                # leave out outcomes below this
 INDEXES = (("SPY", "S&P 500"), ("NASDAQ", "Nasdaq"), ("DOW", "Dow"), ("EURO50", "Euro50"))
-# Rows of the daily table: label, Yahoo symbol (None is the ECB's dollar rate), how a change is given.
+# label, Yahoo symbol (None is the ECB dollar rate), how the change is shown
 MARKETS = (("S&P 500", "^GSPC", "%"), ("Nasdaq 100", "^NDX", "%"), ("Euro50", "^STOXX50E", "%"), ("US 10y", "^TNX", "bp"),
            ("VIX", "^VIX", "points"), ("EUR/USD", None, "%"), ("Brent", "BZ=F", "%"), ("Gold", "GC=F", "%"))
 
 
 @dataclass(frozen=True)
 class Event:
-    key: str      # stays the same while the condition holds; announced once, the first time it appears
+    key: str      # same while the condition holds, so it's sent once
     text: str
-    view: str     # dashboard tab the event's button opens
+    view: str     # tab the button opens
 
 
 def _eur(value: float) -> str:
@@ -53,7 +48,7 @@ def _pct(value: float | None, spec: str = "+.1%") -> str:
 
 
 def _signed(text: str) -> str:
-    """No sign on a change that rounds to nothing."""
+    """No sign when it rounds to zero."""
     return minus(text if any(digit in text for digit in "123456789") else text.lstrip("+-"))
 
 
@@ -63,12 +58,10 @@ def _day(value) -> str:
 
 
 def daily_due(local: datetime, sent: str | None) -> bool:
-    """In the morning slot, once per local date; `sent` is the ISO date of the last one handled."""
     return DAILY_FROM <= local.time() < DAILY_UNTIL and sent != local.date().isoformat()
 
 
 def reviews_due(local: datetime, sent: dict) -> list[str]:
-    """Week review on Sunday evening, month review on the evening of the 1st, once each."""
     if local.hour < REVIEW_HOUR:
         return []
     due = []
@@ -80,7 +73,6 @@ def reviews_due(local: datetime, sent: dict) -> list[str]:
 
 
 def events(home: dict, today: date) -> list[Event]:
-    """Every condition worth a look that holds today, from the dashboard's own Home payload."""
     found = []
     buy = home.get("buy") or {}
     chosen = buy.get("chosen") or {}
@@ -105,10 +97,7 @@ def events(home: dict, today: date) -> list[Event]:
 
 
 def move(home: dict, last: dict, today: date) -> dict | None:
-    """The account's last session when it was unusual, as {"t", "r"}; `last` is the one announced before.
-
-    Unusual days come in clusters, so for a week after one only a bigger one counts.
-    """
+    """Unusual days come in clusters, so for a week only a bigger one counts."""
     p = home.get("portfolio") or {}
     if p.get("day_z") is None or abs(p["day_z"]) < MOVE_Z:
         return None
@@ -123,14 +112,14 @@ def move(home: dict, last: dict, today: date) -> dict | None:
 
 @dataclass(frozen=True)
 class Funds:
-    """Today's holdings: euro closes and shares by symbol, the ones quoted in dollars, dollars per euro by day."""
+    """Euro closes and shares by symbol, and dollars per euro by day."""
     closes: dict
     shares: dict
     in_dollars: frozenset = frozenset()
     eurusd: pd.Series | None = None
 
     def change(self, start: pd.Timestamp, end: pd.Timestamp) -> tuple[dict, float | None]:
-        """Euros each holding made from the last close before `start` through `end`, and the dollar's part of the sum."""
+        """Euros made per fund between the two days, and how much of it came from the dollar."""
         made, dollar = {}, None
         for symbol, shares in self.shares.items():
             closes = self.closes.get(symbol)
@@ -172,7 +161,6 @@ def _change(value: float, base: float | None, unit: str) -> str:
 
 
 def _tape(series: dict, session: date) -> tuple[str | None, list[str]]:
-    """The market table through `session`, and which rows stop earlier. `series` is {label: closes}."""
     end = pd.Timestamp(session)
     monday = end - pd.Timedelta(days=end.weekday())
     rows, notes = [("", "Last", "Day", "Week")], []
@@ -190,7 +178,7 @@ def _tape(series: dict, session: date) -> tuple[str | None, list[str]]:
 
 
 def fed_odds(history: pd.DataFrame | None, today: date) -> list[str]:
-    """Odds of a lower, equal or higher rate than today's at the next meeting and in six months, beside those a week before."""
+    """At the next meeting and in six months, with the odds a week before."""
     if history is None or history.empty:
         return []
     frame = history.assign(at=pd.to_datetime(history["fetched_at"], utc=True, errors="coerce"),
@@ -226,7 +214,7 @@ def _link(story: dict) -> str:
 
 
 def daily(session: date, today: date, series: dict, odds: list[str], news: dict, dates: tuple[list, list], issues: list[str]) -> str | None:
-    """The markets and macro message about `session`; None when there is neither a price nor a headline."""
+    """None when there are no prices and no headlines."""
     table, notes = _tape(series, session)
     stories = news.get("stories") or []
     if table is None and not stories:
@@ -252,7 +240,7 @@ def daily(session: date, today: date, series: dict, odds: list[str], news: dict,
 
 
 def _before(series: pd.Series, day: pd.Timestamp):
-    """The last value before `day`: the base a change over a period starting that day is measured from."""
+    """The last value before `day`."""
     prior = series.loc[:day - pd.Timedelta(days=1)]
     return None if prior.empty else prior.iloc[-1]
 
@@ -266,8 +254,7 @@ def _table(rows: list[tuple]) -> str:
 
 def review(result: Readings, holdings: pd.Series | None, total: float | None, period: str, cutoff: date,
            funds: Funds | None = None) -> str | None:
-    """Week or month through `cutoff`: what each fund made in euros, then today's holdings as if held throughout beside
-    the indices, each from a fixed start."""
+    """What each fund made in euros, then today's mix against the indices."""
     market = next((s for s in result.subsignals if s.name == "market_dip"), None)
     if market is None or market.history is None or "SPY" not in market.history:
         return None
@@ -296,7 +283,7 @@ def review(result: Readings, holdings: pd.Series | None, total: float | None, pe
         if closes.index[-1].normalize() < end:
             notes.append(f"{label} to {_day(closes.index[-1])}")
     lines = [title + (f", {_eur(total)}" if total is not None else "")]
-    # The mix ends on the last day every fund traded, and its euros must cover the same days.
+    # the mix ends on the last day every fund traded, so its euros do too
     held = None if holdings is None else holdings.dropna().loc[:end]
     made, dollar = funds.change(start, end if held is None or held.empty else held.index[-1]) if funds else ({}, None)
     if made:

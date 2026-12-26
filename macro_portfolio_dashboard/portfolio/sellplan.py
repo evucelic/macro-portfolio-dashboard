@@ -1,9 +1,5 @@
-"""Which shares to sell to raise a net amount, and whether waiting for lots to turn tax-free pays.
-
-Croatian rules as in tax.py: first in, first out within a listing, 12% on the year's net taxable gain,
-nothing on a lot held more than two years. The order of sale within a listing is fixed, so the choices
-are how many whole shares of each listing, and on which day. Prices are today's for every day: the
-saving from waiting is certain, the move while waiting is not, so that risk is priced from history.
+"""Which shares to sell for an amount, and whether waiting for a lot to turn tax-free pays off. Tax rules are in
+tax.py. Prices are today's for every day, so the risk of waiting comes from history.
 """
 from __future__ import annotations
 
@@ -36,7 +32,7 @@ class Plan:
     sales: list[Sale]
     proceeds: float
     fees: float
-    tax: float            # extra tax the sales add to the year's bill
+    tax: float            # extra tax for the year
     net: float
     taxable_gain: float
     exempt_gain: float
@@ -52,7 +48,6 @@ class Plan:
 
 
 def queues(lots: list[tax.Lot]) -> dict[str, list[tax.Lot]]:
-    """Open lots by listing, in the order they will be sold (tax.lots keeps the undated lot first)."""
     result: dict[str, list[tax.Lot]] = {}
     for lot in lots:
         if lot.quantity > 1e-9:
@@ -71,7 +66,6 @@ def _taxable(lot: tax.Lot, day: date, history_from: date | None) -> bool:
 
 
 def ladder(queue: list[tax.Lot], day: date, history_from: date | None, limit: int | None = None):
-    """Cumulative (proceeds, taxable gain, exempt gain, cost) after selling 0, 1, 2 … whole shares."""
     price = unit_price(queue)
     held = math.floor(sum(lot.quantity for lot in queue) + 1e-9)
     count = held if limit is None else min(held, limit)
@@ -99,7 +93,6 @@ def ladder(queue: list[tax.Lot], day: date, history_from: date | None, limit: in
 
 
 def fee_model(currencies: dict, eurusd: float | None, overrides: dict | None = None):
-    """fee(symbol, euros sold) in euros: the order's fee, plus the conversion of dollar proceeds to euros."""
     overrides = overrides or {}
     fx_minimum, fx_rate = overrides.get("FX") or plan.DEFAULT_FX
 
@@ -119,7 +112,7 @@ def _year_realised(realised, day: date) -> float:
 
 
 def extra_tax(taxable_gain: float, already: float) -> float:
-    """What a sale adds to the year's bill, after the year's earlier gains and losses."""
+    """After the year's earlier gains and losses."""
     return tax.RATE * (max(0., already + taxable_gain) - max(0., already))
 
 
@@ -144,10 +137,8 @@ def _build(day, picks, ladders, fee, already, held_values) -> Plan:
 
 def cheapest(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), history_from: date | None = None,
              allowed: set | None = None) -> dict[int, Plan]:
-    """The plan with the least tax plus fees for each number of orders, each netting at least `need` euros.
-
-    Whole shares per listing, searched exactly over euro-wide proceeds buckets; the plans are
-    recomputed from the chosen share counts, so bucketing never overstates what a plan nets.
+    """The cheapest plan for each number of orders. Searched over rounded proceeds, then recalculated from the share
+    counts.
     """
     by_symbol = {s: q for s, q in queues(lots).items() if allowed is None or s in allowed}
     held_values = {s: sum(lot.value for lot in q) for s, q in queues(lots).items()}
@@ -164,7 +155,7 @@ def cheapest(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), h
         rows = ladder(queue, day, history_from, limit=int(cap / price) + 1)
         ladders[symbol] = rows
         fees = np.array([fee(symbol, p) for p in rows[:, 0]])
-        # Scored on the gain alone; the year's offset is applied when each finished plan is recomputed.
+        # on the gain alone, the year's losses are applied when the plan is recalculated
         scores[symbol] = tax.RATE * rows[:, 1] + fees
         steps[symbol] = np.floor(rows[:, 0]).astype(int)
     symbols = list(ladders)
@@ -189,7 +180,7 @@ def cheapest(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), h
     plans = {}
     for count in range(1, orders + 1):
         found = first = None
-        # Floors lose under a euro per order, so no bucket this far below the need can net it.
+        # rounding down loses under a euro per order
         floor = max(0, int(need) - count - 1)
         for bucket in floor + np.nonzero(np.isfinite(best[count, floor:]))[0]:
             picks, o, b = {}, count, int(bucket)
@@ -201,7 +192,7 @@ def cheapest(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), h
             result = _build(day, picks, ladders, fee, already, held_values)
             if result.net + 1e-9 < need or len(result.sales) != count:
                 continue
-            # Selling well past the need only to realise a loss leaves cash idle; one share's slack is allowed.
+            # don't oversell just to realise a loss, one extra share is fine
             first = first if first is not None else result.proceeds
             if result.proceeds > first + top_price:
                 break
@@ -214,10 +205,7 @@ def cheapest(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), h
 
 def keep_mix(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), history_from: date | None = None,
              targets: dict | None = None) -> Plan | None:
-    """One share at a time from the listing furthest above its weight, until the sales net `need`.
-
-    The comparison for the cheapest plan: it sells without regard to tax and leaves the mix as it was.
-    """
+    """Sells one share at a time from the listing furthest above its weight, to compare with the cheapest plan."""
     by_symbol = queues(lots)
     held_values = {s: sum(lot.value for lot in q) for s, q in by_symbol.items()}
     total = sum(held_values.values())
@@ -246,7 +234,6 @@ def keep_mix(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), h
 
 
 def free_calendar(lots: list[tax.Lot], today: date, history_from: date | None) -> list[dict]:
-    """Each lot still taxable today: the day it turns tax-free, its shares and today's gain on them."""
     rows = []
     for lot in lots:
         free = lot.free_from(history_from)
@@ -262,9 +249,7 @@ def best_plan(plans: dict[int, Plan]) -> Plan | None:
 
 def waiting(lots: list[tax.Lot], need: float, start: date, until: date, *, fee, realised=(),
             history_from: date | None = None) -> list[Plan]:
-    """The cheapest plan on `start`, then on each later day up to `until` when a lot turning tax-free makes it cheaper.
-
-    A new year alone changes nothing: past this year's losses, each further euro of gain is taxed 12% in either year.
+    """Also checks each later day when a lot turns tax-free. A new year alone changes nothing, the rate is the same.
     """
     days = {start}
     days.update(row["day"] for row in free_calendar(lots, start, history_from) if start < row["day"] <= until)
@@ -281,16 +266,12 @@ def sessions_between(start: date, end: date) -> int:
 
 
 def returns_over(series: pd.Series, sessions: int) -> pd.Series:
-    """Every overlapping `sessions`-long return in the series: consecutive windows share most of their days."""
     series = series.dropna()
     return (series / series.shift(sessions) - 1).dropna()
 
 
 def move_odds(series: pd.Series, sessions: int, threshold: float) -> dict | None:
-    """How often the price fell by more than `threshold` over `sessions`, and the 10th/50th/90th percentiles.
-
-    Windows overlap, so the share describes the history, not independent odds.
-    """
+    """Windows overlap, so they aren't independent."""
     moves = returns_over(series, sessions)
     if len(moves) < 2 * sessions or len(moves) < 60:
         return None
@@ -300,7 +281,6 @@ def move_odds(series: pd.Series, sessions: int, threshold: float) -> dict | None
 
 
 def relative_odds(keep: pd.Series, sold: pd.Series, sessions: int, threshold: float) -> dict | None:
-    """How often the listing kept trailed the one sold by more than `threshold` over `sessions`."""
     both = pd.concat([keep, sold], axis=1, join="inner").dropna()
     if both.empty:
         return None
@@ -308,16 +288,14 @@ def relative_odds(keep: pd.Series, sold: pd.Series, sessions: int, threshold: fl
 
 
 def break_even(saving: float, amount: float) -> float | None:
-    """The move, as a share of `amount`, that would cancel `saving`."""
+    """The price move that would cancel the saving."""
     return saving / amount if amount > 0 else None
 
 
 def compare(lots: list[tax.Lot], need: float, day: date, *, fee, realised=(), history_from: date | None = None,
             targets: dict | None = None, prices: dict[str, pd.Series] | None = None, rebuild_days: int = 180) -> dict:
-    """The cheapest plan against selling to keep the mix, with the relative move that would undo the saving.
-
-    Selling the cheap listing instead leaves more of the other held until paydays rebuild the mix,
-    taken as `rebuild_days`; the saving is lost if what is kept trails what was sold by more than it.
+    """The cheapest plan against keeping the mix. The saving is lost if the kept fund trails the sold one by more
+    than the break-even.
     """
     plans = cheapest(lots, need, day, fee=fee, realised=realised, history_from=history_from)
     low = best_plan(plans)

@@ -1,8 +1,4 @@
-"""Daily FRED rates behind the curve readings, cached to one CSV.
-
-The 10y-3m curve (T10Y3M) and the policy spread, 2y Treasury minus effective fed funds
-(DGS2 - DFF; FRED retired T2YFF).
-"""
+"""10y-3m Treasury spread, and 2y minus fed funds, built from two series because FRED dropped it."""
 
 from __future__ import annotations
 
@@ -27,7 +23,6 @@ log = logging.getLogger(__name__)
 
 
 def _fetch_policy_spread() -> tuple[pd.DataFrame | None, str | None]:
-    """Daily 2y-minus-fed-funds spread from its two legs. Returns (data, error_message)."""
     two_year, error = fetch_series_with_retries(TWO_YEAR_SERIES, "2y Treasury")
     if two_year is None:
         return None, f"policy spread: {error}"
@@ -42,14 +37,14 @@ def _fetch_policy_spread() -> tuple[pd.DataFrame | None, str | None]:
 
 
 def _cached_policy_spread(filepath: Path) -> pd.DataFrame | None:
-    """The policy spread already on disk, so a failed leg fetch can't erase years of it."""
+    """A failed fetch shouldn't lose the years already saved."""
     if not filepath.exists():
         return None
 
     try:
         cached = pd.read_csv(filepath, parse_dates=["date"])
     except Exception:
-        return None  # truncated cache: the fresh write repairs it
+        return None  # cut off mid-write, the new file replaces it
 
     if "policy_spread" not in cached.columns:
         return None
@@ -59,7 +54,6 @@ def _cached_policy_spread(filepath: Path) -> pd.DataFrame | None:
 
 
 def update_yield_curve_data(filepath: Path | str = YIELD_CURVE_CSV) -> str | None:
-    """Refresh the cached curve snapshot. Returns an error message, or None on success."""
     filepath = Path(filepath)
     time.sleep(random.uniform(*FETCH_JITTER_SEC))
 
@@ -69,9 +63,9 @@ def update_yield_curve_data(filepath: Path | str = YIELD_CURVE_CSV) -> str | Non
 
     history = history.rename(columns={"value": "spread"})
 
-    # The policy spread is advisory: if its legs are down, cache the curve anyway.
+    # save the curve even when this one fails
     policy, policy_error = _fetch_policy_spread()
-    if policy is None or policy.empty:  # empty: both legs parsed but share no dates
+    if policy is None or policy.empty:  # no dates in common
         policy = _cached_policy_spread(filepath)
     if policy is not None:
         history = history.merge(policy, on="date", how="left")
@@ -80,8 +74,7 @@ def update_yield_curve_data(filepath: Path | str = YIELD_CURVE_CSV) -> str | Non
     history.to_csv(filepath, index=False)
 
     latest = history.iloc[-1]
-    # Fed funds publishes a business day behind the Treasury series, so the last row of the
-    # merge is normally an empty policy spread; report the last one that's actually there.
+    # fed funds comes a business day later, so the last row is usually empty
     policy_note = ""
     if "policy_spread" in history.columns:
         valid = history.dropna(subset=["policy_spread"])
@@ -101,13 +94,11 @@ def update_yield_curve_data(filepath: Path | str = YIELD_CURVE_CSV) -> str | Non
 
 
 def yield_curve_history(filepath: Path | str = YIELD_CURVE_CSV) -> pd.DataFrame:
-    """Return the daily spread history, ascending by date."""
     df = pd.read_csv(filepath, parse_dates=["date"])
     return df.sort_values("date").reset_index(drop=True)
 
 
 def demands_refresh(filepath: Path | str = YIELD_CURVE_CSV) -> bool:
-    """A missing or unreadable cache is refreshed now, not at the journal's next daily turn."""
     try:
         yield_curve_history(filepath)
     except Exception:

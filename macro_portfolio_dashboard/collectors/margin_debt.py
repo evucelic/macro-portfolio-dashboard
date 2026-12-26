@@ -1,4 +1,4 @@
-"""Collect FINRA monthly balances from its official workbook."""
+"""FINRA margin debt, monthly, from their Excel file."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ _COLUMN_MAP = {
 
 
 def _fetch_xlsx_bytes() -> bytes:
-    """FINRA's official workbook (an xlsx is a zip, so it starts with "PK")."""
+    """An xlsx is a zip, so it starts with "PK"."""
     response = requests.get(MARGIN_XLSX_URL, timeout=30, headers={"User-Agent": USER_AGENT})
     response.raise_for_status()
     if not response.content.startswith(b"PK"):
@@ -45,7 +45,6 @@ def _fetch_xlsx_bytes() -> bytes:
 
 
 def _parse_xlsx(raw: bytes) -> pd.DataFrame:
-    """Parse the FINRA workbook into a tidy, ascending-by-month DataFrame."""
     df = pd.read_excel(BytesIO(raw), sheet_name=MARGIN_SHEET_NAME)
     df = df.rename(columns=_COLUMN_MAP)
     df["month"] = pd.to_datetime(df["month"], format="%Y-%m")
@@ -53,7 +52,6 @@ def _parse_xlsx(raw: bytes) -> pd.DataFrame:
 
 
 def _fetch_with_retries() -> tuple[pd.DataFrame | None, str | None]:
-    """Fetch + parse the margin-statistics workbook with retry/backoff. Returns (data, error_message)."""
     last_error = None
     for attempt in range(SCRAPE_RETRIES):
         try:
@@ -72,7 +70,6 @@ def _fetch_with_retries() -> tuple[pd.DataFrame | None, str | None]:
 
 
 def update_margin_debt_data(filepath: Path | str = MARGIN_DEBT_CSV) -> str | None:
-    """Refresh the cached FINRA margin-statistics snapshot. Returns an error message, or None on success."""
     filepath = Path(filepath)
     time.sleep(random.uniform(*FETCH_JITTER_SEC))
 
@@ -113,7 +110,6 @@ def update_margin_debt_data(filepath: Path | str = MARGIN_DEBT_CSV) -> str | Non
 
 
 def margin_history(filepath: Path | str = MARGIN_DEBT_CSV) -> pd.DataFrame:
-    """Return monthly margin debt history, ascending by month."""
     df = pd.read_csv(filepath, parse_dates=["month"])
     return df.sort_values("month").reset_index(drop=True)
 
@@ -122,11 +118,8 @@ def data_freshness(
     history: pd.DataFrame,
     today: pd.Timestamp | None = None,
 ) -> tuple[str, str]:
-    """Classify the latest cached month against `today`: fresh, refresh_due_soon or stale.
-
-    FINRA publishes month M around the third week of M+1. fresh: at most one month behind, or two
-    before that checkpoint. refresh_due_soon: two behind after it. stale: three or more, which points
-    to a broken scraper.
+    """FINRA publishes a month around the third week of the next one. Two months behind is normal before that, three
+    means the scraper broke.
     """
     today = pd.Timestamp(today) if today is not None else pd.Timestamp.now()
     latest = history["month"].iloc[-1]
@@ -147,7 +140,6 @@ def data_freshness(
 
 
 def demands_refresh(filepath: Path | str = MARGIN_DEBT_CSV, today: pd.Timestamp | None = None) -> bool:
-    """Refresh every tick once FINRA's checkpoint passes with the release still missing; otherwise daily."""
     filepath = Path(filepath)
     today = pd.Timestamp(today) if today is not None else pd.Timestamp.now()
 
@@ -157,10 +149,10 @@ def demands_refresh(filepath: Path | str = MARGIN_DEBT_CSV, today: pd.Timestamp 
     try:
         history = margin_history(filepath)
     except Exception:
-        return True  # truncated by a kill mid-write: refetch repairs it, and never raise here
+        return True  # cut off mid-write, fetch it again
 
     tier, _ = data_freshness(history, today)
-    # A stale cache points to a broken scraper; hourly retries would not fix that.
+    # retrying hourly won't fix a broken scraper
     return tier == "refresh_due_soon"
 
 

@@ -1,4 +1,3 @@
-"""Croatian tax on a full sale today: 12% of the net gain on lots held two years or less, first in first out."""
 from datetime import date
 
 import pandas as pd

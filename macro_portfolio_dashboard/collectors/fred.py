@@ -1,4 +1,4 @@
-"""FRED series from the official API; blank observations are dropped."""
+"""FRED series from the official API."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _observations(series_id: str) -> list[dict]:
         resp.raise_for_status()
         return resp.json()["observations"]
     except requests.HTTPError as exc:
-        # The request URL carries the key, so the message is rebuilt without it; FRED's own message never echoes it.
+        # the URL has the key in it, so build the message without it
         try:
             reason = exc.response.json().get("error_message", "")
         except ValueError:
@@ -37,7 +37,6 @@ def _observations(series_id: str) -> list[dict]:
 
 
 def fetch_series(series_id: str) -> pd.DataFrame:
-    """Download a FRED series' full daily history as columns (date, value), ascending."""
     df = pd.DataFrame(_observations(series_id), columns=["date", "value"])
     df["date"] = pd.to_datetime(df["date"], format="%Y-%m-%d", errors="coerce")
     df["value"] = pd.to_numeric(df["value"].replace(".", float("nan")), errors="raise")
@@ -50,7 +49,6 @@ def fetch_series(series_id: str) -> pd.DataFrame:
 
 
 def fetch_series_with_retries(series_id: str, label: str) -> tuple[pd.DataFrame | None, str | None]:
-    """fetch_series with retry/backoff. Returns (data, error_message); label is for logging."""
     last_error = None
     for attempt in range(SCRAPE_RETRIES):
         try:

@@ -1,4 +1,3 @@
-"""Agenda: dates from the three calendars' own markup, and what a broken one does to the rest."""
 from datetime import date
 
 from macro_portfolio_dashboard.collectors import agenda

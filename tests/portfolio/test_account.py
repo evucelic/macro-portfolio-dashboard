@@ -1,4 +1,3 @@
-"""The account as stored from IBKR statements, the listings it defines, and when it is read again."""
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -17,7 +16,7 @@ NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
 @pytest.fixture
 def store(tmp_path):
     yield PortfolioStore(tmp_path / "portfolio.sqlite3")
-    instruments.set_current(None)  # the listings in use are process-wide
+    instruments.set_current(None)  # shared by the whole process
 
 
 def later(statement, **changes):
@@ -70,7 +69,7 @@ def test_held_listings_become_the_instruments_in_use(store):
 
 
 def on_xetra(quantity, value, cost, symbol="VUAA"):
-    """The fixture's London VUAA (18 shares, $2,184.30, €0.92 a dollar), bought in euros on Xetra."""
+    """London VUAA (18 shares, $2,184.30, €0.92 a dollar), bought in euros on Xetra."""
     return replace(STATEMENT.positions[0], symbol=symbol, exchange="IBIS2", currency="EUR", fx_rate=Decimal(1),
                    quantity=Decimal(quantity), value=Decimal(value), cost=Decimal(cost))
 
@@ -192,7 +191,7 @@ def test_a_period_ibkr_did_not_honour_is_refused(store, monkeypatch):
     monkeypatch.setenv("IBKR_FLEX_TOKEN", "t" * 24)
     monkeypatch.setenv("IBKR_FLEX_QUERY_ID", "42")
     store.save_statement(replace(STATEMENT, nav=STATEMENT.nav[1:]), NOW)
-    monkeypatch.setattr(ibkr, "parse", lambda payload: STATEMENT)  # the default year again
+    monkeypatch.setattr(ibkr, "parse", lambda payload: STATEMENT)
 
     with pytest.raises(ValueError, match="instead of"):
         ibkr.backfill(store, fetch=lambda token, query, period: b"")

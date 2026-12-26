@@ -1,5 +1,3 @@
-"""Shared pytest fixtures."""
-
 from dataclasses import replace
 
 import pytest
@@ -10,21 +8,21 @@ from macro_portfolio_dashboard.signals.readings import assess
 
 @pytest.fixture(autouse=True)
 def no_broker(monkeypatch):
-    """The bot loads a local .env at import; a real IBKR token there must not reach any test."""
+    """A local .env could have a real IBKR token."""
     for name in ("IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "IBKR_FLEX_TOKEN_EXPIRES"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FRED_API_KEY", "t" * 32)   # never a real key; FRED requests are faked
+    monkeypatch.setenv("FRED_API_KEY", "t" * 32)   # not a real key
 
 
 @pytest.fixture(autouse=True)
 def checklist_log_path(monkeypatch, tmp_path):
-    """The checklist log is append-only real data: no test may write to the one in data/."""
+    """Keeps tests away from the real log in data/."""
     from macro_portfolio_dashboard.signals import checklist_log
     from macro_portfolio_dashboard.telegram_bot import app
 
     path = tmp_path / "checklistlog.jsonl"
     monkeypatch.setattr(checklist_log, "CHECKLIST_LOG", path)
-    # ETF closes would come from Yahoo through the real portfolio store; a test supplies its own.
+    # the closes would come from Yahoo
     monkeypatch.setattr(app, "_etf_closes", lambda now: {})
     return path
 

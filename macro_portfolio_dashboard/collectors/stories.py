@@ -1,7 +1,5 @@
-"""The day's few macro headlines and the line that sums up Wall Street's close, read once for the daily message.
-
-Economy desks publish a handful of stories a day, so their choice is the filter. Reuters comes through Google
-News and carries everything, so it supplies the closing line and rate decisions, and otherwise only confirms.
+"""The day's few macro headlines and the line on how Wall Street closed. Reuters (through Google News) carries
+everything, so it only confirms stories and gives the close and rate decisions.
 """
 from __future__ import annotations
 
@@ -25,7 +23,7 @@ def _reuters(query: str) -> str:
     return "https://news.google.com/rss/search?q=" + quote(f"site:reuters.com ({query}) when:4d") + "&hl=en-US&gl=US&ceid=US:en"
 
 
-# In order of preference when two desks tell the same story.
+# preferred source first
 DESKS = [
     ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"),
     ("CNBC", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"),
@@ -42,7 +40,7 @@ _ACT = r"(?:raises?|hikes?|cuts?|holds?|leaves?|keeps?|lifts?|lowers?|follows)"
 _DECIDED = re.compile(rf"^{_BANK} (?:\w+ )?{_ACT}\b")
 _BANKS = {"Federal Reserve": "Fed", "European Central Bank": "ECB", "Bank of Japan": "BOJ", "BoJ": "BOJ", "Japan": "BOJ",
           "Bank of England": "BoE", "BOE": "BoE", "Euro zone": "ECB"}
-# In the order the message lists them; one headline each, two banks for rate decisions.
+# in the order they appear in the message
 TOPICS = [(name, re.compile(pattern)) for name, pattern in [
     ("decision", rf"\b{_BANK}\b[^,;]{{0,30}}\b{_ACT}\b[^,;]{{0,40}}\brates?\b|^(?:Japan|Euro zone) (?:raises|hikes|cuts|holds) rates\b"),
     ("inflation", r"\b(?:[Ii]nflation|[Cc]onsumer [Pp]rices|CPI|PCE|[Ww]holesale [Pp]rices|[Pp]roducer [Pp]rices|[Pp]rice [Ii]ncreases)\b"),
@@ -52,7 +50,7 @@ TOPICS = [(name, re.compile(pattern)) for name, pattern in [
     ("trade", r"\b(?:[Tt]ariffs?|[Tt]rade (?:[Ww]ar|[Tt]ruce|[Dd]eal|[Bb]lacklist)|(?:[Ee]xport|[Cc]hip) (?:[Cc]urbs|[Cc]ontrols?|[Ee]xports?|[Bb]ills?))\b"),
     ("oil", r"\b(?:[Oo]il (?:[Pp]rices?|settles?|jumps|falls|drops|rises|slips|climbs|slides)|OPEC\+?)\b"),
 ]]
-# Questions, opinion, previews and forecasts: nothing has happened yet.
+# questions, opinions, previews and forecasts
 _NOT_NEWS = re.compile(
     r"\?|^(?:what|how|why|here|when|where|do|is|will|could|the closely|takeaways|view|instant view|commentary|column|exclusive"
     r"|analysis|explainer|factbox|opinion|watch|firstft|morning bid|trading day|mapping)\b"
@@ -78,7 +76,6 @@ def _words(title: str) -> set[str]:
 
 
 def _topic(title: str) -> str | None:
-    """What the headline is about: the topic it names first."""
     if _NOT_NEWS.search(title) or not 25 <= len(title) <= 110:
         return None
     named = [(match.start(), name) for name, pattern in TOPICS if (match := pattern.search(title))]
@@ -89,13 +86,12 @@ def _topic(title: str) -> str | None:
 
 
 def _bank(title: str) -> str:
-    """The bank a decision is about: the first one named."""
     name = re.search(rf"{_BANK}|^Japan|^Euro zone", title).group()
     return _BANKS.get(name, name)
 
 
 def pick(items: list[dict], confirming: list[dict] = (), limit: int = LIMIT) -> list[dict]:
-    """The top story of each topic: told by the most desks, then by the preferred desk, then the latest."""
+    """Most sources first, then the preferred source, then the latest."""
     known = [(item, _topic(item["title"]), _words(item["title"])) for item in [*items, *confirming]]
     desks = list(dict.fromkeys(item["source"] for item in items))
     ranked = {name: [] for name, _ in TOPICS}
@@ -119,7 +115,6 @@ def pick(items: list[dict], confirming: list[dict] = (), limit: int = LIMIT) -> 
 
 
 def closing(items: list[dict]) -> dict | None:
-    """The latest headline saying how Wall Street ended, else how it moved."""
     items = [item for item in items if not _NOT_THE_CLOSE.search(item["title"])]
     for pattern in (_ENDED, _MOVED):
         found = [item for item in items if pattern.search(item["title"])]
@@ -134,14 +129,13 @@ def _read(source: str, url: str, start: datetime, end: datetime) -> list[dict]:
     items = []
     for item in parse_feed(response.content):
         if item["published_at"] and start <= item["published_at"] < end:
-            # Google News puts the publisher after the title.
+            # Google News adds the publisher to the title
             title = re.sub(r" - Reuters$", "", item["title"]).rstrip(".")
             items.append({"title": title, "url": item["url"], "source": source, "published_at": item["published_at"]})
     return items
 
 
 def read(since: datetime, closed: datetime, now: datetime) -> dict:
-    """{"closing", "stories", "failed"}: stories published since `since`, the closing line since the market `closed`."""
     wanted = [(source, url, since) for source, url in DESKS]
     wanted += [("Reuters", REUTERS_MACRO, since), ("Reuters close", REUTERS_CLOSE, closed)]
     failed = []

@@ -1,4 +1,3 @@
-"""Prices for the held listings: cached, isolated per listing, and never silently converted."""
 from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
@@ -85,5 +84,5 @@ def test_the_checklist_log_takes_closes_only_from_a_download_made_now(store):
         assert quotes.session_closes(store, now=now)["VWCG"] == (60.5, "2026-11-16", "EUR")
         ticker.return_value.history.side_effect = TimeoutError("offline")
 
-        assert quotes.session_closes(store, now=now) == {}  # a cached bar may have been taken while still trading
+        assert quotes.session_closes(store, now=now) == {}  # could be from the middle of a session
 

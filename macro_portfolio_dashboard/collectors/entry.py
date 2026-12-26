@@ -1,7 +1,4 @@
-"""Adjusted daily index history for drawdown and long-term trend.
-
-Yahoo's latest daily bar may be in progress; completed-session baselines exclude it.
-"""
+"""Daily index history from Yahoo. Its latest bar can still be open, so baselines skip it."""
 
 from __future__ import annotations
 
@@ -65,7 +62,7 @@ def _normalize(frame: pd.DataFrame, *, require_spy: bool = True) -> pd.DataFrame
 
 
 def _merge_series(old: pd.Series, new: pd.Series) -> pd.Series:
-    """Reconcile one ticker; a missing peer must never erase its observations."""
+    """Merges one ticker's new rows and keeps the others."""
     old, new = old.dropna(), new.dropna()
     if new.empty:
         return old
@@ -121,7 +118,6 @@ def refresh_entry_history(filepath: Path | str = MARKET_DAILY_CSV) -> bool:
 
 
 def _refresh_entry_history(path: Path) -> bool:
-    """One batch plus small, targeted repairs. Retain each ticker independently."""
     now = _utc_now()
     today = now.tz_convert("America/New_York").date().isoformat()
     metadata = _metadata(path)
@@ -146,7 +142,7 @@ def _refresh_entry_history(path: Path) -> bool:
     for name in (*INDEX_TICKERS, *OPTIONAL_INDEX_TICKERS):
         previous = old[name].dropna() if old is not None and name in old else empty
         fresh = new[name].dropna() if name in new else empty
-        # Only SPY defines the dip. Peer outages are repaired independently.
+        # only SPY defines the dip, the other indexes are repaired on their own
         needs_repair = name in INDEX_TICKERS and (fresh.empty or fresh.index[-1] < expected)
         if needs_repair:
             try:
@@ -158,8 +154,7 @@ def _refresh_entry_history(path: Path) -> bool:
         try:
             merged = _merge_series(previous, fresh)
         except ValueError:
-            # Corporate actions/revisions need one ticker's complete history,
-            # not another maximum-history download for all four indexes.
+            # splits and revisions need the whole history, but only for that ticker
             try:
                 merged = _download(MARKET_BOOTSTRAP_PERIOD, [name])[name].dropna()
                 if merged.empty or (not previous.empty and merged.index[-1] < previous.index[-1]):
@@ -173,18 +168,17 @@ def _refresh_entry_history(path: Path) -> bool:
         frame = _normalize(pd.DataFrame(series))
         if len(frame.SPY.dropna()) < 64:
             raise ValueError("Daily history contains fewer than 64 SPY sessions")
-        # Never publish future observations, or mistake a stale response for a refresh.
+        # skip future dates, and don't count an old reply as a refresh
         local_today = now.tz_convert("America/New_York").tz_localize(None).normalize()
         if any(values.index[-1] > local_today for values in series.values()):
             raise ValueError("Daily history contains a future session")
         current = frame.SPY.dropna().index[-1] >= expected
         if current and not new.empty:
-            # A peer may be lagging; its own as-of date remains intact in the union.
             write_csv(frame, path, index=True)
             metadata["last_success"] = now.isoformat()
 
         elif old is None:
-            # Useful historical data can bootstrap an offline view, but is not current.
+            # old data is fine offline, but it isn't current
             write_csv(frame, path, index=True)
         elif not frame.equals(old):
             write_csv(frame, path, index=True)
@@ -231,7 +225,6 @@ def _validate_recency(frame: pd.DataFrame, now: pd.Timestamp) -> None:
 
 def get_entry_history(allow_refresh: bool = True, filepath: Path | str = MARKET_DAILY_CSV,
                       now: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Serve last-known prices through outages; freshness is a separate explicit fact."""
     path = Path(filepath)
     now = _utc_now() if now is None else pd.Timestamp(now)
     now = now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
@@ -253,7 +246,6 @@ def get_entry_history(allow_refresh: bool = True, filepath: Path | str = MARKET_
         attempted = (not path.exists() or (allow_refresh and not cooling_down and (not recent or not current)))
         refreshed = refresh_entry_history(path) if attempted else False
         frame = entry_history(path)
-        # Corrupt/future prices are errors, not an availability fallback.
         actual = frame.SPY.dropna().index[-1]
         if actual > now.tz_convert("America/New_York").tz_localize(None).normalize():
             raise ValueError("SPY daily data contains a future session")

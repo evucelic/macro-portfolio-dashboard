@@ -1,4 +1,4 @@
-"""Score the CME FedWatch rate path across all three horizons."""
+"""Checklist #2: the expected path of Fed rates."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from macro_portfolio_dashboard.signals.base import SubSignal
 
 
 def _meeting(df: pd.DataFrame, horizon: str) -> pd.Series:
-    """Return exactly one meeting row for the requested horizon."""
     if "horizon" not in df.columns:
         raise ValueError("FedWatch horizons missing; refresh required")
     matches = df.loc[df["horizon"] == horizon]
@@ -35,7 +34,7 @@ def _format_meeting(label: str, meeting: pd.Series) -> str:
 
 
 def score(asof: pd.Timestamp | None = None) -> SubSignal:
-    """Require no hike-leading horizon across the displayed rate path."""
+    """Fails if a hike leads at any horizon."""
     df = latest_fedwatch().sort_values("meeting_date").reset_index(drop=True)
 
     meetings = {
@@ -48,7 +47,7 @@ def score(asof: pd.Timestamp | None = None) -> SubSignal:
     if meetings["nearest"]["meeting_date"] < today:
         raise ValueError("FedWatch snapshot refers to a past meeting; refresh required")
 
-    # A near-term pause is not a supportive path when later horizons price hikes.
+    # a pause now doesn't help if hikes are priced later
     probabilities = {label: _probabilities(meeting) for label, meeting in meetings.items()}
     blocking = [label for label, (ease, hold, hike) in probabilities.items()
                 if hike >= max(ease, hold)]
@@ -61,7 +60,7 @@ def score(asof: pd.Timestamp | None = None) -> SubSignal:
     elif no_change > max(ease, hike):
         state = "no_change"
     else:
-        state = "flat"  # genuine tie between two or more of ease/no_change/hike
+        state = "flat"  # a tie
 
     detail = " | ".join(
         _format_meeting(label, meeting)

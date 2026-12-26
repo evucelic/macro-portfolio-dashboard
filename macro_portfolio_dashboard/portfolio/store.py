@@ -1,7 +1,4 @@
-"""The account as last read from IBKR, the owner's settings and the quote cache, in one SQLite file.
-
-Positions and cash are replaced by each statement; trades, daily values and deposits accumulate.
-"""
+"""Account data, settings and cached quotes in one SQLite file."""
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
@@ -28,8 +25,7 @@ def number(value, *, positive=True):
 
 
 def _one_per_fund(positions, stored: dict) -> list:
-    """Listings of one fund as one holding, which is how tax and the mix see it. It goes by the listing already
-    stored, else the largest, with the others' amounts in that listing's currency at the statement's rates."""
+    """Two listings of the same fund count as one holding, like for tax. The others are converted to its currency."""
     funds = {}
     for position in positions:
         if position.quantity:
@@ -75,7 +71,7 @@ class PortfolioStore:
                 yield db
 
     def save_statement(self, statement, now: datetime) -> None:
-        """Replace positions and cash and add the history, atomically; a statement older than the stored one is refused."""
+        """Refuses a statement older than the stored one."""
         stored = self.account().get('statement_to')
         if stored and statement.to_date < date.fromisoformat(stored):
             raise ValueError(f'Statement through {statement.to_date} is older than the stored {stored}')
@@ -83,7 +79,7 @@ class PortfolioStore:
         positions = _one_per_fund(statement.positions, currencies)
         with self.connection() as db:
             for p in positions:
-                if currencies.get(p.symbol, p.currency) != p.currency:  # the cached prices are the other listing's
+                if currencies.get(p.symbol, p.currency) != p.currency:  # the cached prices belong to the other listing
                     db.execute('DELETE FROM quotes WHERE symbol IN (?,?)', (p.symbol, p.symbol + ':daily'))
             db.execute('DELETE FROM positions')
             db.executemany('INSERT INTO positions VALUES (?,?)', [(p.symbol, json.dumps({
@@ -102,11 +98,10 @@ class PortfolioStore:
         self._publish_instruments()
 
     def save_history(self, statement) -> None:
-        """Add an older statement's trades, daily values and deposits; holdings and cash stay as they are."""
         with self.connection() as db:
             self._add_history(db, statement)
             if not any(total for _, _, total in statement.nav):
-                # an empty period: the account did not exist yet
+                # the account didn't exist yet
                 db.execute("INSERT OR REPLACE INTO account VALUES ('history_complete','1')")
 
     @staticmethod
@@ -118,7 +113,7 @@ class PortfolioStore:
             'isin': t.isin,
         })) for t in statement.trades if t.trade_id])
         db.executemany('INSERT OR REPLACE INTO nav VALUES (?,?,?)', [(d.isoformat(), str(c), str(t)) for d, c, t in statement.nav])
-        # Deposits are replaced within the statement's period, where it is complete.
+        # a statement has every deposit of its period
         db.execute('DELETE FROM deposits WHERE day BETWEEN ? AND ?', (statement.from_date.isoformat(), statement.to_date.isoformat()))
         db.executemany('INSERT OR REPLACE INTO deposits VALUES (?,?)', [(d.isoformat(), str(a)) for d, a in statement.deposits])
         stored = db.execute("SELECT value FROM account WHERE key='history_from'").fetchone()
@@ -126,7 +121,7 @@ class PortfolioStore:
         db.execute("INSERT OR REPLACE INTO account VALUES ('history_from',?)", (start.isoformat(),))
 
     def history_from(self) -> date | None:
-        """Falls back to the first daily value for statements saved before history_from was recorded."""
+        """Older databases don't have it, so use the first daily value."""
         stored = self.account().get('history_from')
         if stored:
             return date.fromisoformat(stored)
@@ -134,14 +129,12 @@ class PortfolioStore:
         return nav[0][0] if nav else None
 
     def history_complete(self) -> bool:
-        """Whether stored history reaches the account's start."""
         if self.account().get('history_complete'):
             return True
         nav = self.nav()
         return bool(nav) and nav[0][2] <= 0.01
 
     def account(self) -> dict:
-        """base_currency, statement_to, generated_at and synced_at of the stored statement; {} before the first."""
         with self.connection() as db:
             return {row['key']: row['value'] for row in db.execute('SELECT * FROM account')}
 
@@ -151,7 +144,6 @@ class PortfolioStore:
         return {row['symbol']: row for row in rows}
 
     def holdings(self) -> dict:
-        """{symbol: {quantity, cost, average, currency}} with Decimal amounts in the listing currency."""
         result = {}
         for symbol, row in self.positions().items():
             quantity, cost = Decimal(row['quantity']), Decimal(row['cost'])
@@ -164,13 +156,11 @@ class PortfolioStore:
             return {row['currency']: Decimal(row['amount']) for row in db.execute('SELECT * FROM cash ORDER BY currency')}
 
     def trades(self) -> list[dict]:
-        """Every stored execution, oldest first, amounts as strings."""
         with self.connection() as db:
             rows = [json.loads(row['payload']) for row in db.execute('SELECT payload FROM trades')]
         return sorted(rows, key=lambda row: (row['trade_date'], row['trade_id']))
 
     def nav(self) -> list[tuple[date, float, float]]:
-        """(day, cash, total) in the base currency, oldest first."""
         with self.connection() as db:
             return [(date.fromisoformat(row['day']), float(row['cash']), float(row['total']))
                     for row in db.execute('SELECT * FROM nav ORDER BY day')]
@@ -180,7 +170,6 @@ class PortfolioStore:
             return [(date.fromisoformat(row['day']), float(row['amount'])) for row in db.execute('SELECT * FROM deposits ORDER BY day')]
 
     def _publish_instruments(self) -> None:
-        """Held listings become the instruments in use; with no statement yet, the defaults stay."""
         positions = self.positions()
         if not positions:
             instruments.set_current(None)
@@ -189,13 +178,12 @@ class PortfolioStore:
                                 for p in positions.values())
 
     def targets(self):
-        """The chosen mix as {symbol or CASH: share of everything in the account}; empty until the dashboard sets one.
-        A listing not held yet is named by its Yahoo symbol until a statement shows it."""
+        """Listings not held yet go by their Yahoo symbol."""
         with self.connection() as db:
             return {instruments.held_key(row['symbol']): float(Decimal(row['weight']) / 100) for row in db.execute('SELECT * FROM targets')}
 
     def set_targets(self, weights):
-        """Replace the mix. Weights are percentages of listings (held, or new by Yahoo symbol) or CASH and must total 100."""
+        """In percent, has to add up to 100."""
         cleaned = {}
         for symbol, weight in weights.items():
             name = instruments.CASH if symbol.strip().upper() == instruments.CASH else instruments.target_key(symbol)
@@ -210,7 +198,7 @@ class PortfolioStore:
         return self.targets()
 
     def fees(self):
-        """{listing symbol or 'FX': (minimum per order, share of the order value)}: overrides of IBKR's tiered rates."""
+        """Own fees instead of IBKR's: (minimum per order, share of the value)."""
         with self.connection() as db:
             return {row['name']: (float(row['minimum']), float(Decimal(row['percent']) / 100)) for row in db.execute('SELECT * FROM fees')}
 
@@ -224,7 +212,6 @@ class PortfolioStore:
             db.execute('INSERT OR REPLACE INTO quotes VALUES (?,?)', (symbol, json.dumps(payload, allow_nan=False)))
 
     def goals(self):
-        """The owner's goals, first claim first."""
         from macro_portfolio_dashboard.portfolio.goals import Goal
         with self.connection() as db:
             rows = db.execute('SELECT payload FROM goals ORDER BY rank').fetchall()
@@ -237,7 +224,6 @@ class PortfolioStore:
         return result
 
     def save_goal(self, goal, first=False):
-        """Add or replace a goal by name; a new goal claims after the others unless `first`."""
         from dataclasses import asdict
         payload = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in asdict(goal).items()}
         with self.connection() as db:
@@ -256,7 +242,6 @@ class PortfolioStore:
             return db.execute('DELETE FROM goals WHERE name=?', (name,)).rowcount > 0
 
     def order_goals(self, names) -> None:
-        """Claim order as given; goals left out keep their place after the named ones."""
         with self.connection() as db:
             listed = [row[0] for row in db.execute('SELECT name FROM goals ORDER BY rank')]
             wanted = [n for n in names if any(n.lower() == x.lower() for x in listed)]

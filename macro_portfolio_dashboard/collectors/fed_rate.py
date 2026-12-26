@@ -1,4 +1,4 @@
-"""Collect CME FedWatch probabilities for three time horizons."""
+"""CME FedWatch probabilities for the next, six-month and one-year meetings."""
 
 from __future__ import annotations
 
@@ -79,7 +79,6 @@ def _today() -> pd.Timestamp:
 
 
 def _validate_snapshot(snapshot: pd.DataFrame, today: pd.Timestamp) -> pd.DataFrame:
-    """Reject incomplete or rolled-over snapshots before publication and scoring."""
     required = {"meeting_date", "horizon", "prob_ease", "prob_no_change", "prob_hike"}
     if not required.issubset(snapshot.columns):
         raise ValueError("FedWatch snapshot columns missing; refresh required")
@@ -107,7 +106,6 @@ def _validate_snapshot(snapshot: pd.DataFrame, today: pd.Timestamp) -> pd.DataFr
 
 
 def _reference_metadata(text: str) -> dict:
-    """The reference range and CME observation time make comparisons meaningful."""
     result = {"reference_lower_bps": None, "reference_upper_bps": None, "source_asof": None}
     reference = re.search(r"Current target rate is\s*(\d+)\s*[-–]\s*(\d+)", text, re.IGNORECASE)
     if reference:
@@ -120,7 +118,7 @@ def _reference_metadata(text: str) -> dict:
 
 
 def _add_comparisons(snapshot: pd.DataFrame, previous: pd.DataFrame | None) -> pd.DataFrame:
-    """Match meeting dates, not rolling horizon labels; reset after reference changes."""
+    """Compares the same meeting dates, and starts over when the reference rate changes."""
     snapshot = snapshot.copy()
     for column in ("ease", "no_change", "hike"):
         snapshot[f"delta_{column}_pp"] = float("nan")
@@ -176,7 +174,6 @@ def _percentage(text: str) -> float:
 
 
 def _list_meeting_tabs(wait: WebDriverWait) -> list[tuple[str, pd.Timestamp]]:
-    """Return (element id, meeting date) for every meeting tab, in DOM order."""
     def read_tabs(browser):
         try:
             meetings = []
@@ -200,7 +197,6 @@ def _select_meeting_tabs(
     tabs: list[tuple[str, pd.Timestamp]],
     today: pd.Timestamp,
 ) -> dict[str, tuple[str, pd.Timestamp]]:
-    """Pick the nearest, six-month, and one-year meeting tabs."""
     tabs = [tab for tab in tabs if tab[1] >= today]
     if not tabs:
         raise ValueError("No upcoming FedWatch meetings available")
@@ -216,11 +212,10 @@ def _scrape_meeting_probabilities(
     tab_id: str,
     date: pd.Timestamp,
 ) -> dict:
-    """Click a meeting tab and scrape its Ease/No Change/Hike probabilities."""
     driver.execute_script("arguments[0].click()", driver.find_element(By.ID, tab_id))
 
     def read_selected(browser):
-        # Postbacks replace elements; re-read the selected date and values together.
+        # clicking a tab replaces the elements, so read the date and the values again
         try:
             updating = browser.execute_script(
                 "return Boolean(window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager && "
@@ -259,7 +254,6 @@ def _scrape_meeting_probabilities(
 
 
 def _fetch_meeting_probabilities(today: pd.Timestamp) -> pd.DataFrame:
-    """Scrape the nearest, six-month, and one-year meeting probabilities."""
     with chrome_session(FEDWATCH_PAGE_LOAD_TIMEOUT_SEC) as driver:
         try:
             driver.get(FEDWATCH_URL)
@@ -274,7 +268,7 @@ def _fetch_meeting_probabilities(today: pd.Timestamp) -> pd.DataFrame:
                 ), message="CME FedWatch iframe unavailable"
             )
         except TimeoutException:
-            # CME's landing-page layout may change independently of its embedded tool.
+            # the table is embedded, CME's own page around it can change
             driver.switch_to.default_content()
             log.warning("FedWatch iframe unavailable; opening CME's hosted tool directly")
             try:
@@ -298,7 +292,6 @@ def _fetch_meeting_probabilities(today: pd.Timestamp) -> pd.DataFrame:
 
 
 def _fetch_with_retries(today: pd.Timestamp) -> tuple[pd.DataFrame | None, str | None]:
-    """Fetch meeting probabilities with retry/backoff. Returns (data, error_message)."""
     last_error = None
     for attempt in range(SCRAPE_RETRIES):
         try:
@@ -323,13 +316,11 @@ def _fetch_with_retries(today: pd.Timestamp) -> tuple[pd.DataFrame | None, str |
 
 
 def update_fed_rate_data(filepath: Path | str = FEDWATCH_CSV) -> str | None:
-    """Serialize current-cache and observation-history publication."""
     with _UPDATE_LOCK:
         return _update_fed_rate_data(filepath)
 
 
 def _update_fed_rate_data(filepath: Path | str) -> str | None:
-    """Refresh the cached FedWatch snapshot. Returns an error message, or None on success."""
     filepath = Path(filepath)
     time.sleep(random.uniform(*FETCH_JITTER_SEC))
 
@@ -348,7 +339,6 @@ def _update_fed_rate_data(filepath: Path | str) -> str | None:
         previous = None
     snapshot["fetched_at"] = pd.Timestamp.now(tz="UTC").isoformat()
     snapshot = _add_comparisons(snapshot, previous)
-    # Archive successful observations separately from the replaceable current cache.
     history_path = (FEDWATCH_HISTORY_CSV if filepath == Path(FEDWATCH_CSV)
                     else filepath.with_name(f"{filepath.stem}_history.csv"))
     try:
@@ -380,13 +370,12 @@ def latest_fedwatch(
 
 
 def demands_refresh() -> bool:
-    """A meeting rollover must invalidate even a cache refreshed earlier today."""
+    """A meeting can roll over on a day that was already refreshed."""
     try:
         latest_fedwatch()
     except (OSError, ValueError, TypeError):
         return True
     return False
-
 
 
 if __name__ == "__main__":

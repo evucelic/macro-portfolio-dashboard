@@ -1,7 +1,5 @@
-"""The dashboard over an invented market and account, as plain files: `python -m macro_portfolio_dashboard.web.demo FOLDER`.
-
-Every reply the page can ask for is worked out here and written next to it, so the demo needs no server. The market
-comes from invented.py; the account is made up here, from monthly deposits spent at its closes.
+"""Builds the demo as plain files: `python -m macro_portfolio_dashboard.web.demo FOLDER`. Every reply the page
+can ask for is written out, so it needs no server.
 """
 from __future__ import annotations
 
@@ -25,7 +23,7 @@ from macro_portfolio_dashboard.web import account, api as web_api, invented, ser
 
 START, OPENING, MONTHLY, FEE = date(2025, 1, 2), 3000., 450., 1.25
 TARGETS = {"VUAA": 55, "VWCG": 20, "AVWS": 20, "CASH": 5}
-_LISTED = {"LSE": "LSEETF", "XETR": "IBIS2"}   # as IBKR names the exchanges
+_LISTED = {"LSE": "LSEETF", "XETR": "IBIS2"}   # IBKR's names
 
 
 def _money(value: float, digits: int = 2) -> Decimal:
@@ -33,7 +31,7 @@ def _money(value: float, digits: int = 2) -> Decimal:
 
 
 def statement(closes: dict[str, pd.Series], eurusd: pd.Series, now: datetime) -> Statement:
-    """An account opened on START that gets MONTHLY and puts it in whole shares of whatever is furthest under target."""
+    """Gets MONTHLY and buys whatever is furthest below target."""
     funds = {i.symbol: i for i in instruments.DEFAULTS}
     prices = pd.concat({s: closes[s] for s in funds}, axis=1).sort_index().ffill().dropna()
     prices = prices[prices.index >= pd.Timestamp(START)]
@@ -85,7 +83,6 @@ def fill(store: PortfolioStore, now: datetime) -> None:
 
 
 def replies(api: web_api.Api) -> Iterator[tuple[str, dict]]:
-    """Every request the page can make, with its reply."""
     markets = api.get("markets", {})
     yield "home", api.get("home", {})
     yield "markets", markets
@@ -99,12 +96,12 @@ def replies(api: web_api.Api) -> Iterator[tuple[str, dict]]:
 
 
 def file_name(request: str) -> str:
-    """The same name that app.js makes from a request in the demo."""
+    """Has to match app.js."""
     return re.sub(r"[^\w.-]", "_", request, flags=re.ASCII) + ".json"
 
 
 def page() -> str:
-    """The page marked as the demo, without Telegram's script, which only a launch from Telegram needs."""
+    """Without Telegram's script."""
     lines = (server.STATIC / "index.html").read_text().splitlines(keepends=True)
     return "".join(line for line in lines if "telegram-web-app.js" not in line).replace("<html ", "<html data-demo ", 1)
 

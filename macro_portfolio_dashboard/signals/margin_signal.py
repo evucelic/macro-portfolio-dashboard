@@ -1,4 +1,4 @@
-"""Checklist condition #3: FINRA margin debt falling (deleveraging)."""
+"""Checklist #3: margin debt is falling."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from macro_portfolio_dashboard.collectors.margin_debt import data_freshness, mar
 from macro_portfolio_dashboard.config import MARGIN_DELEVERAGE_MONTHS
 from macro_portfolio_dashboard.signals.base import SubSignal
 
-# No dates here: observed_at carries the month.
+# no dates here, observed_at has the month
 _TIER_FLAG = {
     "refresh_due_soon": "refresh due soon",
     "stale": "data stale, check scraper",
@@ -35,7 +35,7 @@ def score() -> SubSignal:
         if value >= 0:
             break
         falling_months += 1
-    # How often a monthly decline has occurred: the rule's own base frequency.
+    # how often it falls in general
     falling_share = float((monthly < 0).mean()) if len(monthly) >= 24 else None
     flag = _TIER_FLAG.get(tier)
     if flag:
@@ -45,7 +45,7 @@ def score() -> SubSignal:
         "margin_debt", latest_change_pct, state, detail, passes=deleveraging,
         observed_at=str(history["month"].iloc[-1].date()), history=history.copy(),
         metrics={"latest": float(debt.iloc[-1]), "change": float(latest_change_pct), "freshness": tier,
-                 # A month past its release window cannot pass: the checklist reads it as incomplete.
+                 # too old to count
                  "stale": tier == "stale",
                  "yearly": yearly, "falling_months": falling_months, "falling_share": falling_share,
                  "since": str(history["month"].iloc[0].date())},

@@ -1,4 +1,4 @@
-"""The next dated events a long-term holder follows: US jobs and prices, the Fed's minutes, ECB decisions."""
+"""Upcoming US jobs and price data, Fed minutes and ECB decisions."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -27,7 +27,7 @@ def _get(url: str) -> bytes:
 
 
 def _us(today: date) -> list[tuple[date, str]]:
-    """This month and the next, whose releases the New York Fed fills in only around its first days."""
+    """This month and the next, which the New York Fed only fills in around its first days."""
     found = []
     for month in (today.replace(day=1), (today.replace(day=1) + timedelta(days=32)).replace(day=1)):
         page = _get(NY_FED_URL.format(month).lower()).decode(errors="replace")
@@ -51,7 +51,7 @@ def _fed(today: date) -> list[tuple[date, str]]:
 def _ecb(today: date) -> list[tuple[date, str]]:
     found = []
     for day, month, year, text in re.findall(r"<dt>\s*(\d\d)/(\d\d)/(\d{4})\s*</dt>\s*<dd>(.*?)</dd>", _get(ECB_URL).decode(), re.S):
-        # The decision comes on the second day.
+        # the decision comes on the second day
         if re.search(r"(?<!non-)monetary policy meeting.*\(Day 2\)", html.unescape(text), re.S):
             found.append((date(int(year), int(month), int(day)), "ECB"))
     if not found:
@@ -60,7 +60,7 @@ def _ecb(today: date) -> list[tuple[date, str]]:
 
 
 def upcoming(today: date) -> tuple[list[tuple[date, str]], list[str]]:
-    """([(day, event)] from today on, soonest first and the next one of each kind), [calendars that failed])."""
+    """The next event of each kind, and the calendars that failed."""
     found, failed = [], []
     for name, read in (("US data", _us), ("Fed", _fed), ("ECB", _ecb)):
         try:

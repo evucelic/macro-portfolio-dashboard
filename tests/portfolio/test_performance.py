@@ -1,5 +1,3 @@
-"""Returns with and without deposits, and the benchmark bought with the same deposits."""
-
 import pandas as pd
 import pytest
 
@@ -44,7 +42,6 @@ def test_the_target_mix_is_bought_with_each_deposit_and_keeps_its_cash_share():
     value = performance.same_deposits_in_mix(closes, {"A": .5, "B": .3, "CASH": .2}, [(days[0], 100.)], days)
 
     assert list(value.round(6)) == [100., 150., 135.]
-
 
 
 def test_two_buys_on_one_day_both_count():

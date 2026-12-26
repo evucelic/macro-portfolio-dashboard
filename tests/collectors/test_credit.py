@@ -1,5 +1,3 @@
-"""Credit is context beside the checklist: calm below the stress line of its own last ten years."""
-
 from unittest.mock import patch
 
 import numpy as np
@@ -21,7 +19,7 @@ def _score(values):
 
 
 def _decade(last):
-    """Ten years spread evenly over 1.00-3.00, so the 80th percentile sits near 2.60."""
+    """Spread evenly over 1.00-3.00, so the 80th percentile is near 2.60."""
     return [*np.linspace(1., 3., CREDIT_STRESS_WINDOW - 1), last]
 
 
@@ -30,7 +28,7 @@ def test_credit_is_stressed_at_or_above_the_80th_percentile_of_its_last_ten_year
     signal = _score(_decade(last))
     assert (signal.state, signal.passes) == (state, passes)
     assert signal.metrics["stress"] == pytest.approx(2.6, abs=.01)
-    assert signal.advisory  # context beside the checklist, never one of its conditions
+    assert signal.advisory
     assert signal.observed_at == "2026-10-30"
 
 
@@ -41,7 +39,7 @@ def test_credit_changes_are_reported_in_basis_points():
 
 
 def test_the_stress_line_ignores_observations_older_than_ten_years():
-    old_crisis = [9.] * 3000  # a wide era that has left the ten-year window
+    old_crisis = [9.] * 3000  # older than ten years
     signal = _score([*old_crisis, *_decade(2.7)])
     assert signal.state == "stressed"
     assert signal.metrics["stress"] == pytest.approx(2.6, abs=.01)

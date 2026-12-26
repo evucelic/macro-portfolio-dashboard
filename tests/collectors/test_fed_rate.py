@@ -1,5 +1,3 @@
-"""FedWatch: page parsing, snapshot publication, comparable observations and refresh gates; no network or live browser."""
-
 from unittest.mock import MagicMock, patch
 
 import pandas as pd

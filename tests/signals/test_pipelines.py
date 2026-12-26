@@ -1,5 +1,3 @@
-"""End-to-end tests across the collector -> cache -> signal seam, network faked."""
-
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -70,7 +68,6 @@ def test_refreshing_a_pre_schema_cache_adds_the_policy_column(tmp_path):
 
 
 def test_a_refreshed_cache_no_longer_demands_a_refresh(tmp_path):
-    """Once the column is there the schema rule goes quiet, leaving the journal's daily gate."""
     path = tmp_path / "yieldcurve.csv"
     _write_pre_schema_cache(path)
     _refresh(path)
@@ -117,7 +114,7 @@ def test_a_sector_fetch_reaches_the_signal_through_the_cache(tmp_path):
     keys = [chr(ord("a") + i) for i in range(sectors.EARNINGS_INDUSTRIES)]
     ranked = pd.DataFrame({"key": keys, "industry": [k.upper() for k in keys],
                            "market_cap": [float(len(keys) - i) * 1e12 for i in range(len(keys))]})
-    # the checklist reads the five largest; the rest are shown, not counted
+    # the checklist only counts the five largest
     growth = {"a": 0.2, "b": 0.1, "c": 0.05, "d": -0.1, "e": -0.2} | {k: 0.3 for k in keys[5:]}
     with patch("macro_portfolio_dashboard.collectors.sectors._industry_market_caps", return_value=ranked), patch(
         "macro_portfolio_dashboard.collectors.sectors._industry_earnings_data",

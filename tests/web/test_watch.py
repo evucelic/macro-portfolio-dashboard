@@ -1,5 +1,3 @@
-"""The bot fetches what the dashboard shows, in euros at ECB rates; the web process prices new target listings from that cache."""
-
 from datetime import datetime, timezone
 
 import pandas as pd

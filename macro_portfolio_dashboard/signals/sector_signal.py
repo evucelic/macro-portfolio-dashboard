@@ -1,4 +1,4 @@
-"""Checklist conditions #4 and #5: whether the leading industries forecast earnings growth."""
+"""Checklist #4 and #5: the largest industries expect earnings to grow."""
 
 import pandas as pd
 
@@ -31,7 +31,6 @@ def _format_industry(row) -> str:
 
 
 def score() -> SubSignal:
-    """Pass if at least SECTOR_GROWTH_QUORUM of the top SECTOR_TOP_N industries (by market cap) have positive forecast EPS growth."""
     df = sector_performance().head(SECTOR_TOP_N)
     qualified = df["earnings_growth_estimate_1y"].notna() & (df["estimate_coverage"] >= SECTOR_MIN_ESTIMATE_COVERAGE)
     growing = int(((df["earnings_growth_estimate_1y"] > 0) & qualified).sum())

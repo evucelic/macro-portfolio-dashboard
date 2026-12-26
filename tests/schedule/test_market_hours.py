@@ -1,9 +1,3 @@
-"""Tests for schedule/market_hours.py: the NYSE session boundaries and the VIX window.
-
-Pure calendar questions, asked with literal timestamps - no scheduling, no collectors, and
-nothing to monkeypatch.
-"""
-
 from datetime import datetime
 
 from macro_portfolio_dashboard.schedule import market_hours
@@ -11,7 +5,7 @@ from macro_portfolio_dashboard.schedule import market_hours
 ET = market_hours.ET
 CT = market_hours.CT
 
-# 2026-07-24 is a Friday (ordinary NYSE trading day, no holiday); 2026-07-25 is a Saturday.
+# 2026-07-24 is a normal Friday, 2026-07-25 a Saturday
 
 
 def test_market_session_closed_on_weekend():
@@ -35,7 +29,7 @@ def test_market_session_after_hours():
 
 
 def test_market_session_closed_late_night():
-    dt = datetime(2026, 7, 24, 21, 0, tzinfo=ET)  # past close(16:00)+4h after-hours window
+    dt = datetime(2026, 7, 24, 21, 0, tzinfo=ET)
     assert market_hours.market_session(dt) == market_hours.CLOSED
 
 
@@ -45,7 +39,7 @@ def test_market_session_just_before_premarket_is_closed():
 
 
 def test_market_session_exactly_at_premarket_start_is_pre_market():
-    dt = datetime(2026, 7, 24, 4, 0, 0, tzinfo=ET)  # boundary is `<`, so == counts as started
+    dt = datetime(2026, 7, 24, 4, 0, 0, tzinfo=ET)
     assert market_hours.market_session(dt) == market_hours.PRE_MARKET
 
 
@@ -55,7 +49,7 @@ def test_market_session_just_before_open_is_pre_market():
 
 
 def test_market_session_exactly_at_open_is_regular():
-    dt = datetime(2026, 7, 24, 9, 30, 0, tzinfo=ET)  # boundary is `<`, so == is already REGULAR
+    dt = datetime(2026, 7, 24, 9, 30, 0, tzinfo=ET)
     assert market_hours.market_session(dt) == market_hours.REGULAR
 
 
@@ -65,7 +59,7 @@ def test_market_session_just_before_close_is_regular():
 
 
 def test_market_session_exactly_at_close_is_after_hours():
-    dt = datetime(2026, 7, 24, 16, 0, 0, tzinfo=ET)  # boundary is `<`, so == is already AFTER_HOURS
+    dt = datetime(2026, 7, 24, 16, 0, 0, tzinfo=ET)
     assert market_hours.market_session(dt) == market_hours.AFTER_HOURS
 
 
@@ -75,11 +69,8 @@ def test_market_session_just_before_after_hours_window_ends():
 
 
 def test_market_session_exactly_at_after_hours_window_end_is_closed():
-    dt = datetime(2026, 7, 24, 20, 0, 0, tzinfo=ET)  # boundary is `>=`, so == is already CLOSED
+    dt = datetime(2026, 7, 24, 20, 0, 0, tzinfo=ET)
     assert market_hours.market_session(dt) == market_hours.CLOSED
-
-
-# vix_active_window
 
 
 def test_vix_active_window_just_before_start_is_inactive():
@@ -88,7 +79,7 @@ def test_vix_active_window_just_before_start_is_inactive():
 
 
 def test_vix_active_window_exactly_at_start_is_active():
-    dt = datetime(2026, 7, 24, 2, 0, tzinfo=CT)  # boundary is `<=`, so == is already active
+    dt = datetime(2026, 7, 24, 2, 0, tzinfo=CT)
     assert market_hours.vix_active_window(dt) is True
 
 
@@ -98,10 +89,10 @@ def test_vix_active_window_just_before_end_is_active():
 
 
 def test_vix_active_window_exactly_at_end_is_inactive():
-    dt = datetime(2026, 7, 24, 20, 0, tzinfo=CT)  # boundary is `<`, so == is already inactive
+    dt = datetime(2026, 7, 24, 20, 0, tzinfo=CT)
     assert market_hours.vix_active_window(dt) is False
 
 
 def test_vix_active_window_inactive_on_weekend_even_within_hour_range():
-    dt = datetime(2026, 7, 25, 12, 0, tzinfo=CT)  # Saturday, well within 02:00-20:00
+    dt = datetime(2026, 7, 25, 12, 0, tzinfo=CT)  # Saturday
     assert market_hours.vix_active_window(dt) is False

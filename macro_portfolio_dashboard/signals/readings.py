@@ -1,7 +1,5 @@
-"""The five-condition entry checklist: fear, the Fed path, margin deleveraging, the SPY dip and forecast earnings.
-
-A missing or stale required reading cannot pass and stays in the count, so the read is marked
-incomplete rather than shrinking to "3 of 4". Credit and the yield curve are context only.
+"""The five-condition checklist: VIX, the Fed, margin debt, the SPY dip and expected earnings. Missing or old
+data can't pass and marks the result incomplete.
 """
 
 from __future__ import annotations
@@ -15,7 +13,7 @@ from macro_portfolio_dashboard.signals.base import SubSignal
 
 log = logging.getLogger(__name__)
 
-# Collectors read-modify-write shared CSVs; the tick loop and the dashboard's account reads must not race on them.
+# the loop and the dashboard both update the CSV files, one at a time
 SIGNAL_LOCK = threading.Lock()
 
 REQUIRED_SIGNALS = ("vix", "fed_rate", "margin_debt", "market_dip", "sector")
@@ -26,7 +24,7 @@ PASS, FAIL = "pass", "fail"
 
 @dataclass
 class Readings:
-    state: str            # "strong" (all five pass), "none" (some fail) or "incomplete"
+    state: str            # "strong" (all five), "none" or "incomplete"
     passing_count: int
     subsignals: list[SubSignal]
     missing_signals: list[str] = field(default_factory=list)
@@ -41,7 +39,6 @@ class Readings:
         return f"{self.passing_count} of {self.required_count}" + (" incomplete" if self.state == INCOMPLETE else "")
 
     def status(self, name: str) -> str:
-        """'pass', 'fail' or 'incomplete' for one required condition."""
         signal = next((s for s in self.subsignals if s.name == name), None)
         if not usable(signal):
             return INCOMPLETE
@@ -49,12 +46,11 @@ class Readings:
 
 
 def usable(signal: SubSignal | None) -> bool:
-    """Present and current: a stale reading cannot pass a condition."""
+    """Old data can't pass."""
     return signal is not None and not signal.metrics.get("stale")
 
 
 def assess(subsignals: list[SubSignal], missing_signals=()) -> Readings:
-    """Count the required conditions that pass; any missing or stale one makes the read incomplete."""
     by_name = {signal.name: signal for signal in subsignals}
     unknown = [name for name in REQUIRED_SIGNALS if not usable(by_name.get(name))]
     passing = [name for name in REQUIRED_SIGNALS if name not in unknown and by_name[name].passes]
@@ -69,7 +65,7 @@ def assess(subsignals: list[SubSignal], missing_signals=()) -> Readings:
 
 
 def compute_signal(vix: float | None = None, allow_refresh: bool = True) -> Readings:
-    """Score the available signals and count the checklist; allow_refresh=False lets VIX and the dip use their cache."""
+    """allow_refresh=False uses the cached VIX and SPY."""
     with SIGNAL_LOCK:
         return _compute_signal(vix, allow_refresh)
 

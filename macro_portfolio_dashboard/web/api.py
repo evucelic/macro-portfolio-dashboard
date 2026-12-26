@@ -1,7 +1,4 @@
-"""The dashboard's data, as JSON-ready dicts, from the bot's stored account, quote cache and archives.
-
-Every payload says how old its data is; a missing source is reported, never filled in.
-"""
+"""The dashboard's data as JSON. Missing sources are reported, not filled in."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
@@ -23,15 +20,15 @@ RANGES = ("1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX")
 _DAYS = {"1M": 31, "3M": 92, "6M": 183, "1Y": 366, "3Y": 1096, "5Y": 1827}
 ACCOUNT_TTL = 120
 CHECKLIST_TTL = 600
-MARKETS_TTL = 300   # its sources refresh hourly at most; parsing ~40 cached series costs about a second
+MARKETS_TTL = 300   # parsing everything takes about a second
 MAX_POINTS = 900
 HEAT_PERIODS = (("d1", None, 1), ("w1", 7, None), ("m1", 30, None), ("m3", 91, None), ("ytd", None, None), ("y1", 365, None))
 STRIP = 22
-# (id, name, unit) of the macro readings: "" a level, "%" a fraction, "pp" percentage points
+# (id, name, unit): "" a level, "%" a fraction, "pp" percentage points
 READINGS = (("vix", "VIX", ""), ("fed", "Fed cut odds, 6 mo", "%"), ("margin_debt", "Margin debt, m/m", "%"),
             ("market_dip", "S&P 500 vs 3-mo high", "%"), ("credit", "Baa spread", "pp"), ("yield_curve", "10y − 3m", "pp"))
 HEADLINE_DAYS = 30
-# which regions' tier-2 news belongs on a chart; tier 1 goes everywhere, global news on every chart
+# regions whose tier 2 news goes on a chart, tier 1 and global news go on all
 REGIONS = {"VUAA": {"US"}, "VWCG": {"EU"}, "AVWS": {"US", "EU", "JP"}, "^GSPC": {"US"}, "^NDX": {"US"}, "^RUT": {"US"},
            "RSP": {"US"}, "^STOXX": {"EU"}, "^STOXX50E": {"EU"}, "^GDAXI": {"EU"}, "^FTSE": {"EU"}, "^N225": {"JP"},
            "000300.SS": {"CN", "EM"}, "^HSI": {"CN", "EM"}, "EEM": {"EM", "CN"}}
@@ -49,7 +46,7 @@ def cut(series: pd.Series, range_key: str, today: date) -> pd.Series:
 
 
 def points(series: pd.Series, digits: int = 4, limit: int = MAX_POINTS) -> list:
-    """[[YYYY-MM-DD, value], …], thinned to at most `limit` by keeping every n-th and the last."""
+    """[[YYYY-MM-DD, value], ...], at most `limit` of them."""
     series = series.dropna()
     step = max(1, math.ceil(len(series) / limit))
     if step > 1:
@@ -67,8 +64,7 @@ def _period_base(closes: pd.Series, today: date, days: int | None, sessions: int
 
 
 def _heat_row(sid: str, name: str, closes: pd.Series, today: date) -> dict | None:
-    """Change over each period; the past year's annualised volatility; the last STRIP sessions day by day, each with
-    its size in daily standard deviations so the notable ones can be picked out."""
+    """The last days also get their size in daily standard deviations."""
     closes = closes.dropna()
     closes = closes[closes > 0]
     if len(closes) < 30:
@@ -154,7 +150,7 @@ class Api:
         return result
 
     def _fed_history(self) -> pd.Series | None:
-        """Odds of a lower rate in six months, in percent, one point per day it was fetched."""
+        """Chance of a cut within six months, in percent, per day."""
         from macro_portfolio_dashboard import config
         try:
             frame = pd.read_csv(config.FEDWATCH_HISTORY_CSV if self._data_dir is None else
@@ -171,8 +167,7 @@ class Api:
             return None
 
     def _one(self, sid: str, account, store) -> dict:
-        """{name, kind, unit, closes (as quoted), euros (prices in euros), currency, calendar, regions}.
-        Ids: h:<held symbol>, y:<Yahoo symbol>, fx:<currency against the euro>, r:<macro reading>."""
+        """h:<held symbol>, y:<Yahoo symbol>, fx:<currency>, r:<indicator>."""
         kind, _, ref = sid.partition(":")
         if kind == "h":
             held = self._held(account)
@@ -210,8 +205,6 @@ class Api:
         return self._memo("markets", MARKETS_TTL, self._markets)
 
     def _markets(self):
-        """The macro readings, industry earnings, the S&P 500 with its headline days, returns in each market's own
-        currency with their volatility, the euro against other currencies, news."""
         account = self.account()
         store = self._store()
         today = self._today()
@@ -241,7 +234,6 @@ class Api:
                 "news": self._news({"US", "EU", "JP", "CN", "EM"}, days=3, limit=10)}
 
     def _headline_days(self, store, days: dict) -> list:
-        """The last sessions with headlines on file, newest first, with the S&P 500's move that session."""
         closes, _ = watch.load(store, "^GSPC") if store else (None, None)
         moves_ = closes.pct_change() if closes is not None else pd.Series(dtype=float)
         result = []
@@ -250,7 +242,7 @@ class Api:
             result.append({"t": t, "r": _num(r), "headlines": days[t]})
         return result
 
-    # macro readings: values and history, no verdicts
+    # macro
 
     def _signals(self) -> dict:
         if self._checklist is None:
@@ -263,7 +255,6 @@ class Api:
         return {s.name: s for s in result.subsignals}
 
     def _reading_series(self, ref: str) -> pd.Series | None:
-        """A reading's whole stored history in its own unit."""
         from macro_portfolio_dashboard import config
         if ref == "fed":
             series = self._fed_history()
@@ -287,7 +278,6 @@ class Api:
         return None
 
     def _readings(self, limit: int = 260) -> list:
-        """Each reading's latest value, its change over a month, a fact line, and its last year."""
         signals, today = self._signals(), self._today()
         fed = self._fed_block()
         rows = []
@@ -316,7 +306,6 @@ class Api:
         return rows
 
     def _earnings(self) -> dict | None:
-        """The largest industries' forward EPS growth and 90-day revision, each with its companies."""
         from macro_portfolio_dashboard import config
         from macro_portfolio_dashboard.collectors import sectors
         base = self._data_dir or config.DATA_DIR
@@ -345,7 +334,6 @@ class Api:
         return {"asof": stamp, "stale": stale, "industries": industries}
 
     def _day_headlines(self, today: date) -> dict:
-        """{session: the day's most important headlines}, for the heatmap's daily strip."""
         if self._headlines is None:
             return {}
         end = datetime.now(timezone.utc) + timedelta(minutes=5)
@@ -372,7 +360,7 @@ class Api:
         return by_day
 
     def series(self, params):
-        """One series as quoted (in euros with eur=1, for prices), with the headlines that landed on its sessions."""
+        """eur=1 gives prices in euros."""
         sid = str(params.get("id") or "")
         range_key = str(params.get("range", "1Y")).upper()
         range_key = range_key if range_key in RANGES else "1Y"
@@ -390,8 +378,7 @@ class Api:
         return result
 
     def _markers(self, window: pd.Series, sized: pd.DataFrame, calendar: str, regions: set, range_key: str) -> list:
-        """Headlines on the first close they could reach. Tier 1 always, tier 2 on its region's chart, tier 3 only
-        on a notable move; long ranges keep tier 1 and notable days only; at most PER_DAY a day, most important first."""
+        """Tier 1 always, tier 2 on its region's chart, tier 3 only on big moves. Long ranges show less."""
         if self._headlines is None or not len(window):
             return []
         start = window.index[0].to_pydatetime().replace(tzinfo=timezone.utc) - timedelta(days=4)
@@ -486,8 +473,9 @@ class Api:
         return result
 
     def _funds(self, account, lots, mix, today) -> list[dict]:
-        """Each holding's euro gain split into the market's move and the currency's: a lot bought at rate b (euros per
-        unit) and worth V euros at today's rate n made V·b/n − cost in its own market and V·(1 − b/n) from the rate."""
+        """Splits each fund's euro gain into price and currency. Bought at rate b, worth V euros at today's rate n: price
+        is V*b/n - cost, currency is V*(1 - b/n).
+        """
         weight = {r["symbol"]: r["weight"] for r in (mix or {}).get("rows", [])}
         held = self._held(account)
         rows = {}
@@ -511,8 +499,7 @@ class Api:
         return sorted(result, key=lambda r: -r["value"])
 
     def _marked(self, account, past, cash: float):
-        """IBKR's daily totals end at the statement; after it, today's holdings at later closes plus the statement's cash,
-        so the chart, the gain and the headline value agree."""
+        """After the statement, uses later closes plus its cash, so the chart and the total match."""
         mix = self._mix_closes(account)
         if mix is None or not len(past.value):
             return past
@@ -524,10 +511,8 @@ class Api:
         return type(past)(value, paid, past.benchmarks)
 
     def _comparisons(self, account, store, value: pd.Series, deposits) -> list[dict]:
-        """Your own buys and sales replayed into each alternative: the same euros on the same days, your cash left as it was.
-
-        The gap is then the fund choice alone. Investing deposits on arrival instead would also credit the alternative for
-        the cash you kept and the days you waited. Commissions stay in the cash on both sides.
+        """The same euros on the same days in other funds, with the cash left as it was. Commissions stay in on both
+        sides.
         """
         start = value.index[0]
         nav_cash = pd.Series({pd.Timestamp(day): cash for day, cash, _ in account.nav}, dtype=float).sort_index()
@@ -538,7 +523,7 @@ class Api:
         opening = float(held.iloc[0])
         final_held = float(held.iloc[-1])
         candidates = dict(watch.comparison_closes(store)) if store else {}
-        for name, closes in (account.benchmarks or {}).items():   # the bot's own copies, if the watch cache lacks them
+        for name, closes in (account.benchmarks or {}).items():   # the bot's own copies if these are missing
             candidates.setdefault({"All-World": "FTSE All-World"}.get(name, name), closes)
         groups = {name: group for _, name, group in watch.COMPARISONS}
         groups.update({name: "Strategy" for name in watch.STRATEGIES})
@@ -550,7 +535,7 @@ class Api:
                 rows.append(("Your target mix", "Strategy", mixed.dropna()))
         for name, closes in candidates.items():
             if closes.index[0] > start + pd.Timedelta(days=7):
-                continue   # it did not exist for the whole range
+                continue   # didn't exist for the whole range
             same = performance.same_deposits_in(closes, buys, value.index, start_value=opening).dropna()
             if len(same) > 1:
                 rows.append((name, groups.get(name, "Market"), same))
@@ -576,8 +561,7 @@ class Api:
         return rows
 
     def _rebalance(self, account, mix, lots, realised, history_from, today) -> dict:
-        """For each listing above its target: what selling the excess costs now, the relative fall that would make
-        paying it worthwhile, when the same shares turn tax-free, and how long deposits alone take to close the gap."""
+        """What selling the excess costs now, and how long deposits would take to fix it instead."""
         fee = self._fee(account)
         euro = acct.euro_closes(account)
         queues = sellplan.queues(lots)
@@ -639,7 +623,7 @@ class Api:
         return summary["value"] - summary["tax"] + cash, cash, lots, realised, history_from
 
     def _mix_closes(self, account) -> pd.Series | None:
-        """The current holdings' euro value through history, as if held throughout: what a goal's money rides on."""
+        """What today's mix was worth through history."""
         weights = {s: float(h["quantity"]) for s, h in account.holdings.items()}
         euro = acct.euro_closes(account)
         parts = [euro[s] * q for s, q in weights.items() if s in euro]
@@ -771,7 +755,7 @@ class Api:
         return result
 
     def _buy_day(self, account, folio, today) -> dict | None:
-        """Whole shares for the cash on the account; with less than a share's worth there, for the usual monthly deposit."""
+        """With less than one share in cash, plans the usual monthly deposit."""
         cash = folio.get("cash") or 0.
         held = {r["symbol"]: r["value"] for r in folio.get("allocation") or []}
         prices = [held[s] / float(h["quantity"]) for s, h in account.holdings.items() if s in held and float(h.get("quantity") or 0) > 0]
@@ -903,11 +887,7 @@ def _weighted_index(closes: dict[str, pd.Series], weights: dict[str, float]) -> 
 
 
 def _risk(mix: pd.Series, sessions: int, at_risk: float, today: date, sell: date) -> dict | None:
-    """What the money still invested could do by the sell day, from the current holdings' own history.
-
-    Empirical: every overlapping window of today's holdings at past euro closes; p10/p50/p90 are percentiles of the
-    window returns. The fan repeats that for shorter windows, so the cone shows how the range opens towards the sell day.
-    """
+    """What the invested money could do by the sell day: percentiles over every past window of today's mix."""
     returns = sellplan.returns_over(mix, sessions)
     if len(returns) < 60:
         return {"sessions": sessions, "insufficient": True, "from": _iso(mix.index[0].date()), "days": len(mix)}

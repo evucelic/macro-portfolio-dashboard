@@ -1,5 +1,3 @@
-"""The hourly VIX cache, and the decades of daily closes that give it a scale without touching the fear rule."""
-
 from unittest.mock import patch
 
 import numpy as np
@@ -183,7 +181,7 @@ def test_recent_hourly_rows_win_and_missing_archive_is_not_an_error(tmp_path):
     recent.attrs["observed_at"] = "2026-10-30T20:00:00+00:00"
     assert vix.with_long_history(recent, tmp_path / "absent.csv") is recent
     path = tmp_path / "vixhistory.csv"
-    closes([12.] * 300).to_csv(path, index=False)  # overlaps the recent rows with other values
+    closes([12.] * 300).to_csv(path, index=False)  # same days, other values
     combined = vix.with_long_history(recent, path)
     assert len(combined) == 300 and (combined.vix.tail(30) == 20.).all() and (combined.vix.head(270) == 12.).all()
     assert combined.attrs["observed_at"] == "2026-10-30T20:00:00+00:00"
@@ -202,7 +200,7 @@ def test_long_history_scales_the_reading_but_never_changes_the_rule():
             return vix_signal.score(vix=25.)
     short, long = score(recent), score(pd.concat([older, recent], ignore_index=True))
     assert (short.passes, short.state, short.metrics["recent_peak"]) == (long.passes, long.state, long.metrics["recent_peak"])
-    assert short.metrics["percentile"] is None  # 25 sessions cannot say how unusual a reading is
+    assert short.metrics["percentile"] is None  # too few sessions
     assert long.metrics["since"] == str(older.date.iloc[0].date())
     assert long.metrics["percentile"] == pytest.approx(float((pd.concat([older.vix, recent.vix]) <= 25).mean()))
     assert len(long.history) == 2025

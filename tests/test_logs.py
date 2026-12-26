@@ -1,5 +1,3 @@
-"""Logging: the handlers it installs, where they write, the level they honour, and the credentials that never reach them."""
-
 import logging
 import sys
 import threading
@@ -14,7 +12,6 @@ from macro_portfolio_dashboard.schedule.journal import RefreshJournal
 
 @pytest.fixture(autouse=True)
 def restore_root_logger():
-    """configure() mutates loggers that outlive any one test."""
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
     noisy = {name: logging.getLogger(name).level for name in logs._NOISY}
@@ -40,7 +37,6 @@ def test_configure_installs_a_stream_and_a_file_handler(tmp_path):
 
 
 def test_configure_is_idempotent(tmp_path):
-    """__main__.py calls it once, but a re-import or a second entrypoint must not double every line."""
     logs.configure(tmp_path / "macro-portfolio-dashboard.log")
     logs.configure(tmp_path / "macro-portfolio-dashboard.log")
 
@@ -76,7 +72,6 @@ def test_configure_defaults_to_info(tmp_path, monkeypatch):
 
 
 def test_configure_quiets_the_noisy_libraries_even_at_debug(tmp_path, monkeypatch):
-    """LOG_LEVEL=DEBUG is for our own retry chatter, not a line per socket from urllib3."""
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
     logs.configure(tmp_path / "macro-portfolio-dashboard.log")
@@ -133,7 +128,7 @@ def test_tokens_are_redacted_as_written_and_as_encoded_in_a_url(monkeypatch):
     assert redact(TOKEN.replace(":", "%3A")) == "[redacted]"
     assert FRED not in redact(f"Max retries exceeded with url: /fred/series/observations?series_id=BAA10Y&api_key={FRED}")
     monkeypatch.setenv("IBKR_FLEX_TOKEN", "")
-    assert redact("nothing set") == "nothing set"  # an empty variable blanks nothing
+    assert redact("nothing set") == "nothing set"  # an empty variable
 
 
 def test_every_string_in_an_outgoing_payload_is_redacted(monkeypatch):
@@ -142,7 +137,7 @@ def test_every_string_in_an_outgoing_payload_is_redacted(monkeypatch):
                "reply_markup": {"inline_keyboard": [[{"text": FLEX}]]}, "chat_id": 42}
     clean = redact_strings(payload)
     assert FLEX not in str(clean) and TOKEN not in str(clean) and clean["chat_id"] == 42
-    assert payload["text"].endswith(FLEX)  # the caller's payload is left as it was
+    assert payload["text"].endswith(FLEX)  # the original is unchanged
 
 
 def test_journal_errors_are_stored_redacted(monkeypatch, tmp_path):

@@ -1,8 +1,4 @@
-"""One headless Chrome session, always cleaned up.
-
-A crashed tab orphans helper processes to PID 1, which compose's `init: true` reaps. Each session
-gets its own temporary profile, removed here because a crashed session never removes it.
-"""
+"""Headless Chrome for the pages that need a browser."""
 
 from __future__ import annotations
 
@@ -17,7 +13,7 @@ from selenium.webdriver.chrome.service import Service
 from macro_portfolio_dashboard.config import CHROMEDRIVER_LOG, CHROME_VERBOSE_LOG
 from macro_portfolio_dashboard.logs import public_env
 
-# One browser at a time: overlapping refresh threads must not start two Chromes in a small container.
+# one at a time, the container is small
 HEAVY_WORK_LOCK = threading.RLock()
 
 
@@ -40,17 +36,16 @@ def _options(profile_dir: str) -> Options:
 
 @contextmanager
 def chrome_session(page_load_timeout: float):
-    """Yield a headless Chrome driver, quitting it and removing its profile however the body ends."""
     with HEAVY_WORK_LOCK, ExitStack() as stack:
         profile_dir = stack.enter_context(tempfile.TemporaryDirectory(prefix="macro_portfolio_dashboard-chrome-", ignore_cleanup_errors=True))
         CHROMEDRIVER_LOG.parent.mkdir(parents=True, exist_ok=True)
         log_file = stack.enter_context(open(CHROMEDRIVER_LOG, "w"))
-        # The browser loads third-party pages: no credentials in its environment.
+        # no credentials for the browser, it loads third-party pages
         service = Service(service_args=["--verbose"] if CHROME_VERBOSE_LOG else [], log_output=log_file, env=public_env())
         driver = webdriver.Chrome(options=_options(profile_dir), service=service)
         try:
             driver.set_page_load_timeout(page_load_timeout)
-            # Match the installed browser rather than a hardcoded Chrome version.
+            # use the driver that matches the installed Chrome
             agent = driver.execute_script("return navigator.userAgent")
             if isinstance(agent, str) and "HeadlessChrome" in agent:
                 driver.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": agent.replace("HeadlessChrome", "Chrome")})

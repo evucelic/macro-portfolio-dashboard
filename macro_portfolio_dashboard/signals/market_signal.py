@@ -1,4 +1,4 @@
-"""SPY drawdown (the dip) with trend context."""
+"""How far SPY is below its recent high, and the trend."""
 
 from __future__ import annotations
 
@@ -14,13 +14,12 @@ from macro_portfolio_dashboard.signals.base import SubSignal, share_at_or_below
 
 
 def drawdown_series(closes: pd.Series) -> pd.Series:
-    """Distance below the highest close of the prior sessions, zero when at a new high."""
+    """Zero at a new high."""
     peak = closes.shift(1).rolling(MARKET_DRAWDOWN_SESSIONS).max()
     return (closes / peak - 1).clip(upper=0).dropna()
 
 
 def analyze_series(closes: pd.Series, name: str = "SPY") -> dict:
-    """Drawdown and trend facts for one index, from its own sessions only."""
     closes = closes.dropna()
     needed = MARKET_DRAWDOWN_SESSIONS + 1
     if len(closes) < needed:
@@ -30,7 +29,7 @@ def analyze_series(closes: pd.Series, name: str = "SPY") -> dict:
     latest = float(closes.iloc[-1])
     prior = closes.iloc[-1 - MARKET_DRAWDOWN_SESSIONS:-1]
     peak = float(prior.max())
-    # Prefer the most recent occurrence when closing highs tie.
+    # the latest one when highs tie
     peak_date = prior.loc[prior == peak].index[-1]
     facts = {
         "price": latest, "peak": peak, "peak_date": str(peak_date.date()),
@@ -51,7 +50,6 @@ def analyze_series(closes: pd.Series, name: str = "SPY") -> dict:
             "uptrend" if above and rising else "under_pressure" if rising
             else "recovering" if above else "downtrend"
         )
-    # How unusual this distance below the high has been in this index's own past.
     past = drawdown_series(closes)
     facts["history_since"] = str(past.index[0].date()) if len(past) else None
     facts["drawdown_share"] = share_at_or_below(past, facts["drawdown"]) if facts["drawdown"] < 0 else None
@@ -60,7 +58,6 @@ def analyze_series(closes: pd.Series, name: str = "SPY") -> dict:
 
 
 def analyze_history(history: pd.DataFrame) -> dict:
-    """Compute facts using only the rows in this observation snapshot."""
     return analyze_series(history["SPY"], "SPY")
 
 
@@ -78,12 +75,11 @@ def score(allow_refresh: bool = True) -> SubSignal:
             continue
         closes = history[name].dropna()
         try:
-            # Each index is described from its own sessions; the dip line is defined for SPY only.
+            # the dip only counts for SPY
             facts["index_facts"][name] = analyze_series(closes, name)
         except ValueError:
             continue
-        # Week is measured from the previous calendar week's last close: a sliding 5-session base
-        # jumps whenever a large move leaves the window, and holidays stretch it.
+        # from last week's close, a sliding 5 days would jump when a big move drops out
         weeks = closes.index.to_period("W")
         week_base = float(closes[weeks < weeks[-1]].iloc[-1])
         facts["index_changes"][name] = {

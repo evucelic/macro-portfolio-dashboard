@@ -1,7 +1,4 @@
-"""What the bot decides each tick: the evening refresh and checklist log, and which refresh failures to report.
-
-It takes no commands; the dashboard is where everything is read.
-"""
+"""What the bot does each hour: the evening refresh, the checklist log and failed refreshes."""
 from __future__ import annotations
 
 import logging
@@ -47,13 +44,12 @@ def _get_portfolio_store():
 
 
 def _etf_closes(now: datetime) -> dict:
-    """{symbol: (daily close, its date, trading currency)} for the owned listings, freshly downloaded."""
+    """{symbol: (close, date, currency)}, freshly downloaded."""
     return personal_quotes.session_closes(_get_portfolio_store(), now=now)
 
 
 def _log_session(result: Readings, now: datetime) -> None:
-    """Append today's checklist to the log on an NYSE session day; never fails the tick."""
-    # The refresh is due from 20:00 CT, and its Central date is the session's even after midnight in New York.
+    # due from 20:00 Central, which can be after midnight in New York
     session = now.astimezone(market_hours.CT).date()
     if not market_hours.is_session_day(session):
         return
@@ -69,12 +65,11 @@ def _log_session(result: Readings, now: datetime) -> None:
 
 
 def report_due(now_ct: datetime, last_report_date: date | None, report_hour: int) -> bool:
-    """Whether the evening refresh and log are due: the report hour, and not already run this CT date."""
     return 0 <= report_hour <= now_ct.hour and last_report_date != now_ct.date()
 
 
 def report_result(result: Readings | None, error: Exception | None, cached: Readings | None, compute) -> Readings | None:
-    """The evening reading: this tick's result, a fresh compute after an idle tick, or the cache after a failed one."""
+    """This tick's result, a new one if there is none, or the cached one after a failure."""
     if result is not None:
         return result
     if error is None:
@@ -83,7 +78,6 @@ def report_result(result: Readings | None, error: Exception | None, cached: Read
 
 
 def handle_tick(result: Readings | None, error: Exception | None, now: datetime | None = None) -> None:
-    """Called by runner.run_forever() after every tick attempt."""
     now = now.astimezone(timezone.utc) if now else _utc_now()
     with _lock:
         if result is not None:
@@ -92,7 +86,7 @@ def handle_tick(result: Readings | None, error: Exception | None, now: datetime 
         cached = _state.last_result
     now_et = now.astimezone(market_hours.ET)
     if due:
-        # Re-scrape once a day; failures are journaled and sent below.
+        # once a day
         runner.refresh_macro(force=True, now=now_et)
         reported = report_result(None, error, cached, compute_signal)
         if reported is not None:
@@ -101,7 +95,7 @@ def handle_tick(result: Readings | None, error: Exception | None, now: datetime 
                 _state.last_result = reported
             _log_session(reported, now)
 
-    # Marked reported only once delivered, so an outage delays the notice instead of losing it.
+    # marked only after it's sent
     journal = runner.macro_journal()
     for name, failure in journal.unreported_failures(now_et):
         if transport.send(transport.refresh_failures([(name, failure)]), silent=True):
@@ -109,7 +103,6 @@ def handle_tick(result: Readings | None, error: Exception | None, now: datetime 
 
 
 def _read_account(store) -> list[str]:
-    """Read IBKR now if the stored statement is behind; the failure, if any, as a note."""
     if not ibkr.configured() or not ibkr.demands_refresh(store):
         return []
     with readings.SIGNAL_LOCK:
@@ -119,7 +112,7 @@ def _read_account(store) -> list[str]:
 
 
 def _account(store, notes) -> acct.Account:
-    """A full account read that refreshes every price cache the dashboard reads."""
+    """Also refreshes every price the dashboard shows."""
     left = ibkr.token_days_left(_utc_now().date())
     if left is not None and left <= ibkr.TOKEN_WARNING_DAYS:
         notes.append(f"IBKR token expires in {left} days: generate a new one and update IBKR_FLEX_TOKEN")

@@ -1,4 +1,3 @@
-"""send_digests: what goes out when, with which sound, and what is remembered only once delivered."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -26,7 +25,7 @@ class Api:
 
 @pytest.fixture
 def bot(monkeypatch, tmp_path):
-    """A bot with an empty account payload and a transport that records (text, silent)."""
+    """Records (text, silent) instead of sending."""
     api, sent = Api({"portfolio": {"total": 16700.}}), []
     monkeypatch.setattr(jobs, "_api", api)
     monkeypatch.setattr(jobs, "_alerts_checked", None)
@@ -67,7 +66,7 @@ def test_cash_is_announced_with_a_sound_once_until_it_is_spent(bot):
     jobs.send_digests(at(21, 13))
     jobs.send_digests(at(21, 14))
     assert sent == [("<b>Cash €350</b>\nPlan 2 VUAA for €335, fees €2.90", False)]
-    api.payload = {"portfolio": None}   # one unreadable account must not make it news again
+    api.payload = {"portfolio": None}   # one failed read doesn't make it news again
     jobs.send_digests(at(21, 15))
     api.payload = {"portfolio": {"total": 17050.}, "buy": CASH}
     jobs.send_digests(at(21, 16))

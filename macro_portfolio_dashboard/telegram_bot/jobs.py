@@ -1,8 +1,5 @@
-"""What the bot does for the dashboard, which runs in its own container: keep the caches it reads warm,
-collect headlines, give it the key to check launches with, put it on the chat's menu button, and send the
-morning message, the alerts and the reviews, each with a button to the tab it concerns.
-
-Off unless DASHBOARD_URL is set.
+"""The bot's side of the dashboard: refreshes the data it reads, collects headlines and sends the messages. Off
+without DASHBOARD_URL.
 """
 from __future__ import annotations
 
@@ -31,7 +28,7 @@ DIGEST_EVERY = 5 * 60
 
 _stop = threading.Event()
 _api: web_api.Api | None = None
-_alerts_checked: str | None = None   # local hour of the last look at the account
+_alerts_checked: str | None = None   # local time, last look at the account
 
 
 def url() -> str:
@@ -47,7 +44,7 @@ def local_zone() -> ZoneInfo:
 
 
 def open_button(view: str = "home") -> dict | None:
-    """Telegram signs a fresh launch for each tap, so the button never meets the six-hour limit."""
+    """Telegram signs each tap, so the button never expires."""
     if not enabled():
         return None
     return {"inline_keyboard": [[{"text": "Open", "web_app": {"url": url() + "/" + ("" if view == "home" else "?view=" + view)}}]]}
@@ -75,7 +72,7 @@ def _funds(account) -> digest.Funds | None:
 
 
 def _market_series(store) -> dict:
-    """{row label: closes}, downloaded now: the cached ones can predate the US close."""
+    """Downloaded now, the cached closes can be from before the US close."""
     watch.refresh(store, symbols=[symbol for _, symbol, _ in digest.MARKETS if symbol], ttl=0)
     return {label: watch.load(store, symbol)[0] if symbol else watch.fx(store, "USD") for label, symbol, _ in digest.MARKETS}
 
@@ -88,7 +85,6 @@ def _fed_history() -> pd.DataFrame | None:
 
 
 def _daily(local: datetime) -> str | None:
-    """The message about yesterday's US session, with the news since the message before it."""
     today, session = local.date(), local.date() - timedelta(days=1)
     before = market_hours.previous_session(session)
     since = datetime.combine(before + timedelta(days=1), digest.DAILY_FROM, local.tzinfo)
@@ -98,9 +94,8 @@ def _daily(local: datetime) -> str | None:
 
 
 def _send_alerts(state: dict, today) -> None:
-    """What is new on the account since the last look, in one message."""
     home = _api.home({})
-    if home.get("portfolio") is None:   # an unreadable account must not count as every condition having ended
+    if home.get("portfolio") is None:   # no data doesn't mean every condition ended
         return
     found = digest.events(home, today)
     announced = set(state.get("events") or [])
@@ -117,7 +112,7 @@ def _send_alerts(state: dict, today) -> None:
 
 
 def send_digests(now: datetime | None = None) -> None:
-    """Whatever is due; state is kept only for what was delivered."""
+    """Only what was sent is marked as done."""
     global _alerts_checked
     if _api is None:
         return
@@ -162,7 +157,6 @@ def _loop(every: int, job, name: str) -> None:
 
 
 def start(store, account) -> None:
-    """`store()` is the bot's portfolio store; `account(store)` its full account read, which refreshes the caches."""
     global _api
     if not enabled():
         log.info("Dashboard off: DASHBOARD_URL not set")

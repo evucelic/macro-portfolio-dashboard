@@ -1,7 +1,5 @@
-"""The account against the target mix, whole-share orders for its cash, and how the entries were timed.
-
-Timing compares each purchase with its month's average close. One purchase lands about 2% either
-side of it by chance, so the summary carries the range chance alone would produce.
+"""What to buy with the cash, and how well past purchases were timed. One purchase lands about 2% off its month's
+average by chance, so the summary shows that range too.
 """
 from __future__ import annotations
 
@@ -14,17 +12,17 @@ import pandas as pd
 from macro_portfolio_dashboard.portfolio import instruments
 
 REPORT_CURRENCY = "EUR"
-MIN_MONTH_CLOSES = 10   # fewer sessions than this is not a month's average
-MIN_NOISE_MONTHS = 6    # months of history needed to say how far a random day sits from the average
-# Interactive Brokers' tiered price of one order, in the listing currency: (minimum, share of the order value) as
-# published on 2026-11-14, then the clearing and regulatory fees it passes on: Xetra in euros, London in dollars.
+MIN_MONTH_CLOSES = 10   # fewer sessions aren't a month's average
+MIN_NOISE_MONTHS = 6    # months needed to know the normal spread
+# IBKR's tiered price per order on 2026-11-14 (minimum, share of the value), then clearing and regulatory fees
+# Xetra in euros, London in dollars
 DEFAULT_FEES = {"EUR": (1.25, .0005, .03), "USD": (1.70, .0005, .08)}
-DEFAULT_FX = (0., .0003)   # its automatic conversion: 0.03% on the rate, no minimum (euros, share)
-MAX_FEE_SHARE = .005    # an option costing more than this share of the money spent is not recommended
+DEFAULT_FX = (0., .0003)   # automatic conversion, 0.03% (euros, share)
+MAX_FEE_SHARE = .005    # skip plans with higher fees than this
 
 
 def to_euros(amount: float, currency: str, eurusd: float | None) -> float | None:
-    """An amount in euros; None for a currency the bot cannot convert (only EUR and USD are priced)."""
+    """Only EUR and USD are priced."""
     if currency == REPORT_CURRENCY:
         return float(amount)
     if currency == "USD" and eurusd:
@@ -33,7 +31,7 @@ def to_euros(amount: float, currency: str, eurusd: float | None) -> float | None
 
 
 def order_fee(symbol: str, currency: str, value: float, eurusd: float | None, overrides: dict | None = None) -> float:
-    """What an order worth `value` euros costs, in euros. An override is the whole fee: (minimum, share of the value)."""
+    """An override replaces the whole fee: (minimum, share of the value)."""
     override = (overrides or {}).get(symbol)
     minimum, rate, passed_on = (*override, 0.) if override else DEFAULT_FEES.get(currency, DEFAULT_FEES[REPORT_CURRENCY])
     minimum, passed_on = (to_euros(amount, currency, eurusd) or amount for amount in (minimum, passed_on))
@@ -41,7 +39,6 @@ def order_fee(symbol: str, currency: str, value: float, eurusd: float | None, ov
 
 
 def prices(quotes, positions: dict | None = None) -> dict:
-    """{symbol: price in the listing currency}: the live quote, else IBKR's last mark price."""
     result = {symbol: float(row["mark_price"]) for symbol, row in (positions or {}).items() if row.get("mark_price")}
     result.update({q["symbol"]: float(q["price"]) for q in quotes if q.get("price") is not None})
     return result
@@ -53,10 +50,7 @@ def _currency(symbol: str) -> str | None:
 
 def allocation(holdings: dict, price: dict, eurusd: float | None, targets: dict | None = None,
                cash: dict | None = None) -> dict | None:
-    """Euro value and weight of each listing and of cash, with gaps to the target.
-
-    None if anything held cannot be valued: a partial total would misstate every weight.
-    """
+    """None if something held has no price, a partial total would get every weight wrong."""
     targets = targets or {}
     rows = []
     for symbol in dict.fromkeys([*holdings, *(s for s in targets if s != instruments.CASH)]):
@@ -93,11 +87,8 @@ def allocation(holdings: dict, price: dict, eurusd: float | None, targets: dict 
 def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targets: dict,
                   fees: dict | None = None, fx: tuple | None = None, max_fee_share: float = MAX_FEE_SHARE,
                   currencies: dict | None = None) -> dict | None:
-    """Whole-share orders for `cash` ({currency: amount}, or a number of euros), fees included.
-
-    For each group of listings, shares go one at a time to the listing furthest below target while the
-    money lasts. The pick is the group closest to the mix whose fees stay within `max_fee_share`, else
-    the cheapest. None when a price or rate is missing.
+    """Buys one share at a time from the listing furthest below target. Picks the closest mix with fees under
+    `max_fee_share`, else the cheapest.
     """
     fx = fx or DEFAULT_FX
     cash = {REPORT_CURRENCY: float(cash)} if isinstance(cash, (int, float)) else {c: float(a) for c, a in cash.items()}
@@ -119,7 +110,7 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
     invested = sum(held.values())
     reserve = targets.get(instruments.CASH, 0.) * (invested + available)
     spendable = max(0., available - reserve)
-    # The mix among the listings alone: a cash target is met by not spending, not by buying.
+    # the cash target is met by not spending
     share = sum(securities.values())
     mix = {s: securities.get(s, 0.) / share for s in symbols}
 
@@ -128,7 +119,6 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
         return max(abs(values[s] / total - mix[s]) for s in symbols) if total else None
 
     def costs(quantity):
-        """Orders with their commissions, and the conversion fee for money not already in each currency."""
         orders, needed = [], {}
         for symbol, count in quantity.items():
             value = count * euro_price[symbol]
@@ -139,7 +129,7 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
         short = {c: amount - in_currency.get(c, 0.) for c, amount in needed.items() if amount > in_currency.get(c, 0.) + 1e-9}
         conversion = {c: max(fx[0], fx[1] * amount) for c, amount in short.items()}
         for order in orders:
-            # Each converted currency's fee is carried by its orders, in proportion to their size.
+            # each order pays its part of the conversion fee
             part = order["value"] + order["commission"]
             order["conversion"] = conversion.get(order["currency"], 0.) * part / needed[order["currency"]]
             order["total"] = part + order["conversion"]
@@ -155,7 +145,7 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
             if spent > spendable:
                 continue
             while True:
-                # Furthest below its share of what the listings will be worth once the cash is in.
+                # furthest below its share after the deposit
                 wanted = sorted(group, key=lambda s: held[s] + quantity[s] * euro_price[s] - mix[s] * goal)
                 step = next((s for s in wanted if costs({**quantity, s: quantity[s] + 1})[1] <= spendable), None)
                 if step is None:
@@ -180,7 +170,6 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
 
 
 def month_noise(closes: pd.Series) -> float | None:
-    """Standard deviation of one close against its own month's average, over the listing's history."""
     if closes is None or closes.empty:
         return None
     groups = closes.groupby(closes.index.to_period("M"))
@@ -191,10 +180,8 @@ def month_noise(closes: pd.Series) -> float | None:
 
 
 def scorecard(trades, closes: dict, currencies: dict | None = None) -> dict:
-    """Each purchase against its month's average close, and the range chance alone would give.
-
-    Sales are left out; a purchase in an unfinished month is listed but not summarised. `currencies` are those of
-    `closes`: a purchase in another currency was on another listing and has no average here.
+    """Each purchase against its month's average close. Sales are skipped, unfinished months are listed but not
+    counted.
     """
     rows = []
     paid = fees = Decimal(0)

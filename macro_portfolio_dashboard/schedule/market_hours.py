@@ -1,4 +1,4 @@
-"""NYSE session and VIX activity window for a given `now`."""
+"""NYSE hours, and the hours VIX moves."""
 
 from __future__ import annotations
 
@@ -13,18 +13,17 @@ ET = ZoneInfo("America/New_York")
 CT = ZoneInfo("America/Chicago")
 _NYSE = mcal.get_calendar("XNYS")
 
-EXTENDED_AFTER = timedelta(hours=4)  # after-hours run 4h past the close
+EXTENDED_AFTER = timedelta(hours=4)  # after-hours ends 4h after the close
 
 CLOSED, PRE_MARKET, REGULAR, AFTER_HOURS = "closed", "pre_market", "regular", "after_hours"
 
 
 def now_et(now: datetime | None = None) -> datetime:
-    """`now` in ET (any tz in, ET out); the real time when given nothing."""
     return now.astimezone(ET) if now else datetime.now(ET)
 
 
 def vix_active_window(now: datetime | None = None) -> bool:
-    """Whether VIX is expected to move now: about 02:00-20:00 CT on a trading day."""
+    """About 02:00 to 20:00 Central on a trading day."""
     now = now_et(now)
     sched = _NYSE.schedule(start_date=now.date(), end_date=now.date())
     if sched.empty:  # weekend or holiday
@@ -34,22 +33,19 @@ def vix_active_window(now: datetime | None = None) -> bool:
 
 
 def is_session_day(day: date) -> bool:
-    """Whether the NYSE trades on this calendar date (weekends and holidays are not)."""
     return not _NYSE.schedule(start_date=day, end_date=day).empty
 
 
 def session_close(day: date) -> datetime:
-    """When the NYSE closes on a session day, early closes included."""
+    """Includes early closes."""
     return _NYSE.schedule(start_date=day, end_date=day)["market_close"].iloc[0].to_pydatetime()
 
 
 def previous_session(day: date) -> date:
-    """The last NYSE session before `day`."""
     return _NYSE.schedule(start_date=day - timedelta(days=10), end_date=day - timedelta(days=1)).index[-1].date()
 
 
 def market_session(now: datetime | None = None) -> str:
-    """Classify the NYSE session for `now` (any tz; defaults to real time)."""
     now = now_et(now)
     sched = _NYSE.schedule(start_date=now.date(), end_date=now.date())
     if sched.empty:  # weekend or holiday
@@ -69,5 +65,4 @@ def market_session(now: datetime | None = None) -> str:
 
 
 def stamp(now: datetime) -> str:
-    """An ET timestamp with the reader's own clock alongside it, for log lines."""
     return f"{now:%Y-%m-%d %H:%M %Z} (local {now.astimezone():%H:%M %Z})"

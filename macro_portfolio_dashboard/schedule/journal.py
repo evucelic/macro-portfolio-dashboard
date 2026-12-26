@@ -1,7 +1,4 @@
-"""Refresh state of each macro collector: last attempt, result, and whether a failure was pushed.
-
-Kept in DATA_DIR so a redeploy keeps the backoff and does not repeat a pushed failure.
-"""
+"""When each source was last fetched and whether it failed. On disk, so a redeploy doesn't start over."""
 
 from __future__ import annotations
 
@@ -22,8 +19,6 @@ log = logging.getLogger(__name__)
 
 
 class Refreshable(Protocol):
-    """All the journal needs of a collector: its name, and any domain rule of its own."""
-
     name: str
 
     def demands_refresh(self) -> bool: ...
@@ -31,8 +26,6 @@ class Refreshable(Protocol):
 
 @dataclass(frozen=True)
 class CollectorStatus:
-    """One collector's last attempt."""
-
     name: str
     attempted_at: datetime | None
     ok: bool
@@ -44,31 +37,28 @@ class _Entry:
     attempted_at: datetime
     ok: bool
     error: str | None
-    reported_on: date | None  # the date this failure was last pushed, for the once-a-day dedup
+    reported_on: date | None  # the day it was last reported, once a day is enough
 
 
 class RefreshJournal:
-    """Refresh schedule and failure log of every macro collector, on disk."""
-
     def __init__(self, path: Path | str, backoff: timedelta = REFRESH_RETRY_BACKOFF):
         self._path = Path(path)
         self._backoff = backoff
-        self._lock = threading.Lock()  # account reads run on the dashboard thread, ticks on the main one
+        self._lock = threading.Lock()  # used from the dashboard thread and the main one
         self._entries = self._load()
 
     def due(self, collector: Refreshable, now: datetime) -> bool:
-        """Whether `collector` should be attempted now."""
         with self._lock:
             entry = self._entries.get(collector.name)
             if entry is not None and not entry.ok and now - entry.attempted_at < self._backoff:
-                return False  # still backing off
+                return False
 
-        if collector.demands_refresh():  # outside the lock: domain rules read files of their own
+        if collector.demands_refresh():  # outside the lock, these rules read files
             return True
         if entry is None:
             return True
         if not entry.ok:
-            return True  # retry after the backoff
+            return True
         return entry.attempted_at.date() != now.date()
 
     def record(self, name: str, ok: bool, error: str | None, now: datetime) -> None:
@@ -77,17 +67,14 @@ class RefreshJournal:
             self._entries[name] = _Entry(
                 attempted_at=now,
                 ok=ok,
-                error=None if ok else redact(error or "unknown error"),  # the journal is a file on disk
-                # Carried over so a failure re-recorded hourly is still only pushed once a day.
+                error=None if ok else redact(error or "unknown error"),
+                # carried over, so an hourly failure is reported once a day
                 reported_on=previous.reported_on if previous is not None else None,
             )
             self._save()
 
     def unreported_failures(self, now: datetime) -> list[tuple[str, str]]:
-        """(name, error) of every failing collector not yet reported today.
-
-        The caller marks only what it delivered, so a failure sent while Telegram is down stays pending.
-        """
+        """The caller marks what was sent, so nothing is lost while Telegram is down."""
         with self._lock:
             return [
                 (name, entry.error or "unknown error")
@@ -96,7 +83,6 @@ class RefreshJournal:
             ]
 
     def mark_reported(self, name: str, now: datetime) -> None:
-        """Record that `name`'s current failure reached someone today, so it isn't sent again."""
         with self._lock:
             entry = self._entries.get(name)
             if entry is None:
@@ -105,7 +91,6 @@ class RefreshJournal:
             self._save()
 
     def statuses(self) -> list[CollectorStatus]:
-        """Every collector's last attempt, in the order they were first recorded."""
         with self._lock:
             return [
                 CollectorStatus(name, entry.attempted_at, entry.ok, entry.error)
@@ -113,7 +98,7 @@ class RefreshJournal:
             ]
 
     def _load(self) -> dict[str, _Entry]:
-        """The journal on disk; missing or corrupt reads as empty, so everything is attempted once."""
+        """A missing or broken file counts as empty."""
         try:
             raw = json.loads(self._path.read_text())
         except Exception:
@@ -132,11 +117,11 @@ class RefreshJournal:
                     reported_on=date.fromisoformat(reported_on) if reported_on else None,
                 )
             except Exception:
-                continue  # one unreadable entry shouldn't cost the others theirs
+                continue  # one bad entry shouldn't lose the others
         return entries
 
     def _save(self) -> None:
-        """Write the journal; the caller holds the lock."""
+        """The caller holds the lock."""
         payload = {
             name: {
                 "attempted_at": entry.attempted_at.isoformat(),
@@ -150,7 +135,7 @@ class RefreshJournal:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._path.with_suffix(".tmp")
             tmp.write_text(json.dumps(payload, indent=2))
-            os.replace(tmp, self._path)  # atomic: a torn write would read back as "no journal"
+            os.replace(tmp, self._path)  # atomic, half a file would read as empty
         except OSError as exc:
-            # Losing the journal costs backoff and dedup, not the refresh itself; keep going.
+            # not worth stopping the refresh for
             log.error("Refresh journal write failed (%s: %s); state is in-memory only.", type(exc).__name__, exc)

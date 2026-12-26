@@ -1,9 +1,5 @@
-"""Croatian tax on selling everything today.
-
-Zakon o porezu na dohodak (NN 152/24): 12% on capital gains, fund units included (čl. 70 st. 4);
-first in, first out (čl. 70 st. 5) across every listing of a fund, so by ISIN; nothing due on a lot
-sold more than two years after purchase (čl. 67 st. 8); losses offset gains within the calendar year.
-Costs include the commission, in euros at IBKR's rate on the trade date. Sale fees are left out.
+"""Croatian tax on selling everything today (Zakon o porezu na dohodak, NN 152/24): 12% on gains, first in first
+out per ISIN, nothing after two years, losses offset gains in the same year. Costs include the commission.
 """
 from __future__ import annotations
 
@@ -19,10 +15,10 @@ YEARS_FREE = 2
 @dataclass
 class Lot:
     symbol: str
-    bought: date | None      # None: bought before the stored history began
+    bought: date | None      # None when bought before the stored history
     quantity: float
     cost: float              # euros, commission included
-    local: float = 0.        # the same cost in the holding's currency, to split IBKR's cost basis
+    local: float = 0.        # in the holding's currency
     value: float = 0.        # euros at today's price
 
     @property
@@ -30,7 +26,7 @@ class Lot:
         return self.value - self.cost
 
     def free_from(self, history_from: date | None) -> date | None:
-        """First tax-free sale day; an undated lot counts from the start of the stored history."""
+        """A lot without a date counts from the start of the history."""
         bought = self.bought or history_from
         if bought is None:
             return None
@@ -42,7 +38,6 @@ class Lot:
 
 
 def _rate_to_eur(currency: str, day, stored: str | None, eurusd: pd.Series | None, fallback: float | None) -> float | None:
-    """Euros per unit of `currency`: IBKR's own rate when stored, else the day's EUR/USD close."""
     if stored:
         return float(stored)
     if currency == "EUR":
@@ -58,11 +53,8 @@ def _rate_to_eur(currency: str, day, stored: str | None, eurusd: pd.Series | Non
 
 def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | None,
          eurusd: pd.Series | None = None, history_from: date | None = None) -> tuple[list[Lot], list[tuple[date, float]]]:
-    """(open lots valued today, [(sale day, taxable gain)]), first in, first out.
-
-    Shares the stored trades do not explain become one undated lot, costed at IBKR's basis less the dated lots.
-    """
-    # Trades stored before 2026-12-26 have no ISIN until a statement repeats them; their ticker stands in for it.
+    """Shares without a matching trade become one undated lot."""
+    # trades stored before 2026-12-26 have no ISIN, use the ticker
     isins = {row["symbol"]: row["isin"] for row in trades if row.get("isin")}
     isins.update({symbol: row["isin"] for symbol, row in positions.items() if row.get("isin")})
 
@@ -104,7 +96,7 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
         held = float(position["quantity"])
         queue = open_lots.get(fund(symbol, position), [])
         known = sum(lot.quantity for lot in queue)
-        # today's rate, like every other euro figure; IBKR's statement rate only when there is none
+        # today's rate, IBKR's only when there is none
         fx_now = (_rate_to_eur(position["currency"], date.today(), None, None, eurusd_now)
                   or (float(position["fx_rate"]) if position.get("fx_rate") else None))
         if fx_now is None:
@@ -122,7 +114,6 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
 
 
 def cash_out(open_lots: list[Lot], realised, today: date, history_from: date | None) -> dict:
-    """Tax on selling everything today, and on each later day a lot turns two years old."""
     def taxable(lot, day):
         free = lot.free_from(history_from)
         return free is None or day < free

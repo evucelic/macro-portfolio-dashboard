@@ -1,8 +1,5 @@
-"""Yield-curve context (#7), never a checklist condition.
-
-Both spreads are read in complete 3-week buckets. The 10y-3m curve sets the regime. The
-2y-minus-fed-funds spread only reports: below zero means cuts are priced, which preceded soft
-landings (1995, 1998, 2019) as often as recessions (1989, 2001, 2007).
+"""Yield curve, shown next to the checklist. 2y minus fed funds below zero means cuts are priced in, which came
+before soft landings (1995, 1998, 2019) as often as recessions (1989, 2001, 2007).
 """
 
 from __future__ import annotations
@@ -22,7 +19,7 @@ _BUCKET = f"{YIELD_CURVE_BUCKET_DAYS}D"
 
 
 def _classify(complete: pd.Series) -> str:
-    """Regime from complete-bucket averages (last = most recent). Needs at least one bucket."""
+    """Oldest first, needs at least one."""
     last = complete.iloc[-1]
     if len(complete) >= 2 and (complete.iloc[-2:] <= YIELD_CURVE_DEEP_INVERSION).all():
         return "deep_inversion"
@@ -34,10 +31,7 @@ def _classify(complete: pd.Series) -> str:
 
 
 def _bucketed(history: pd.DataFrame) -> pd.DataFrame:
-    """Per-bucket means of both spreads and each bucket's last date.
-
-    Buckets are fixed from the start of the series; the last one is still filling.
-    """
+    """The last block is still filling."""
     work = history.copy()
     work["thru"] = work["date"]
 
@@ -49,10 +43,7 @@ def _bucketed(history: pd.DataFrame) -> pd.DataFrame:
 
 
 def _buckets_below(complete: pd.DataFrame) -> int:
-    """Consecutive complete buckets, ending with the latest, averaged below fed funds.
-
-    A gap breaks the run: the collector carries the last policy value over a missing leg.
-    """
+    """A gap ends the run, because the old value is carried over it."""
     if "policy_spread" not in complete.columns:
         return 0
 
@@ -69,12 +60,12 @@ def score() -> SubSignal:
     latest = history.iloc[-1]
 
     buckets = _bucketed(history)
-    complete = buckets.iloc[:-1]  # the newest bucket is still filling
+    complete = buckets.iloc[:-1]  # still filling
 
     state = _classify(complete["spread"]) if not complete.empty else "flat"
     has_policy = "policy_spread" in buckets.columns and buckets["policy_spread"].notna().any()
 
-    # The last four 3-week averages, newest last; the final one is still filling.
+    # last four averages, newest last
     recent = [
         {"thru": str(row["thru"].date()), "spread": float(row["spread"]),
          "policy_spread": float(row["policy_spread"]) if has_policy and pd.notna(row.get("policy_spread")) else None,
@@ -89,7 +80,7 @@ def score() -> SubSignal:
     cuts_priced, cuts_since = None, None
     if has_policy and not complete.empty:
         if pd.isna(complete["policy_spread"].iloc[-1]):
-            # Carried-over column has stopped advancing: better silent than stale.
+            # the value stopped updating, say nothing
             detail += " | 2y-FFR missing for the latest 3wk period"
         else:
             below = _buckets_below(complete)

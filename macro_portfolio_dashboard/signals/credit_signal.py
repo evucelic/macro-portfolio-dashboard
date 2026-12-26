@@ -1,4 +1,4 @@
-"""Credit context: how much more interest US companies pay than the Treasury (Baa minus 10-year)."""
+"""Corporate bond spread (Baa minus the 10-year Treasury)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from macro_portfolio_dashboard.signals.base import SubSignal, describe
 
 
 def score(asof: pd.Timestamp | None = None) -> SubSignal:
-    """Calm below the stress line, stressed at or above it: the 80th percentile of the spread's last ten years."""
+    """Stressed from the 80th percentile of the last ten years."""
     history = credit_history()
     today = asof if asof is not None else pd.Timestamp.now(tz="America/New_York").tz_localize(None)
     if today.tzinfo is not None:

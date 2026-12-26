@@ -1,4 +1,4 @@
-"""Telegram Bot API, send only: the bot reads no messages, so nothing a stranger types reaches it."""
+"""Sends Telegram messages. The bot doesn't read any."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def esc(text: str) -> str:
 
 
 def minus(text: str) -> str:
-    """Typographic minus for signed figures."""
+    """A real minus sign for numbers."""
     return text.replace("-", "−")
 
 
@@ -45,10 +45,10 @@ _last_delivery_at = 0.0
 
 
 def _post(method: str, *, json: dict) -> bool:
-    """One Bot API call, paced a second apart, retried once on a short 429."""
+    """At most one a second, retries once when Telegram asks to wait."""
     global _last_delivery_at
     with _delivery_lock:
-        # Every message leaves through here, so quoted error text never carries a credential.
+        # every message goes through here, so credentials are removed here
         json = redact_strings(json)
         for attempt in range(2):
             pause = 1.05 - (time.monotonic() - _last_delivery_at)
@@ -76,7 +76,6 @@ def _post(method: str, *, json: dict) -> bool:
 
 
 def send(text: str, keyboard: dict | None = None, *, silent: bool = False) -> bool:
-    """One message; Telegram's 4096-character cap is far above anything the bot writes."""
     payload = {"chat_id": chat_id(), "text": text[:4096], "parse_mode": "HTML", "disable_notification": silent,
                "link_preview_options": {"is_disabled": True}}
     if keyboard:
@@ -97,5 +96,5 @@ def notify_stopped() -> None:
 
 
 def clear_commands() -> None:
-    """No slash commands: the chat's menu button opens the dashboard instead."""
+    """The menu button opens the dashboard instead."""
     _post("deleteMyCommands", json={})

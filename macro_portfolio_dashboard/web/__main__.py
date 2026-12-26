@@ -1,6 +1,5 @@
-"""The dashboard as its own process: `python -m macro_portfolio_dashboard.web`. It reads what the bot stores and fetches nothing.
-
-DASHBOARD_URL (its path is the secret prefix), DASHBOARD_OWNER_ID and the key the bot leaves in data/web are all it needs.
+"""Runs the dashboard: `python -m macro_portfolio_dashboard.web`. It only reads what the bot has stored. Needs
+DASHBOARD_URL, DASHBOARD_OWNER_ID and the key the bot leaves in data/web.
 """
 from __future__ import annotations
 
@@ -29,12 +28,12 @@ def main() -> None:
     prefix = urlsplit(url).path.rstrip("/")
     if not url or not owner:
         log.info("Dashboard off: DASHBOARD_URL and DASHBOARD_OWNER_ID are both needed")
-        while True:   # idle rather than exit, so a deploy without the dashboard stays healthy
+        while True:   # keep running, so the deploy stays healthy without a dashboard
             time.sleep(3600)
     if len(prefix.strip("/")) < 16:
         log.warning("DASHBOARD_URL has no long secret path; every scanner can reach the page shell")
     key = auth.read_key()
-    while key is None:   # the bot writes it on start
+    while key is None:   # written by the bot when it starts
         log.info("Waiting for the bot to write %s", auth.KEY_FILE)
         time.sleep(10)
         key = auth.read_key()

@@ -20,7 +20,7 @@
     tg.onEvent("themeChanged", () => { theme(); rerender(); });
   }
 
-  // formatting: true minus signs, a sign on every change, units always
+  // formatting
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt = (v, d) => Math.abs(v).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
   const minus = (v) => (v < 0 ? "−" : "");
@@ -55,7 +55,7 @@
 
   class Expired extends Error {}
   async function api(path, body) {
-    if (demo) {   // no server: web/demo.py wrote each reply into a file named after its request
+    if (demo) {   // the demo has no server, web/demo.py wrote every reply to a file
       if (body) throw new Error("Not in the demo");
       path = decodeURIComponent(path).replace(/[^\w.-]/g, "_") + ".json";
     }
@@ -85,7 +85,7 @@
   }
   const post = async (path, body) => { const r = await api(path, body); sessionStorage.clear(); state.data = {}; return r; };
 
-  // navigation: each view fetches once, then redraws from what it has
+  // tabs: each one fetches once, then redraws
   const VIEWS = { home: [() => load("home"), drawHome], markets: [() => load("markets"), drawMarkets],
     portfolio: [() => load("portfolio?range=" + state.pf.range), drawPortfolio], goals: [() => load("goals"), drawGoals] };
   async function show(view, fresh = true) {
@@ -120,13 +120,13 @@
     return close;
   }
 
-  // ---------------- one chart grammar ----------------
+  // charts
   const scale = (lo, hi, a, b) => (v) => hi === lo ? (a + b) / 2 : a + (v - lo) / (hi - lo) * (b - a);
   const pathOf = (vals, x, y) => { let d = "", pen = false;
     vals.forEach((v, i) => { if (v == null || !isFinite(v)) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
     return d; };
 
-  // a word-sized line: min and max as grey dots, the last value as an ink dot
+  // small line with dots on the lowest, highest and last value
   function spark(pts, { w = 96, h = 24, bars = false } = {}) {
     const vals = (pts || []).map((p) => p[1]);
     if (vals.length < 2) return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"></svg>`;
@@ -143,10 +143,8 @@
       <circle class="dot" cx="${x(n - 1)}" cy="${y(vals[n - 1])}" r="2.2"/></svg>`;
   }
 
-  /* chart(box, cfg): a readout line, the plot, an optional headline line. Dragging a finger along it moves a crosshair;
-     the readout follows it and falls back to the latest values when the finger lifts.
-     cfg: x [dates], lines [{v, cls}], area, band [lo, hi], bars [v], zero, guide, marks {date: [headline]}, dots {date: label},
-          h, yfmt, read(i) -> html, xlabels [left, right] */
+  /* cfg: x [dates], lines [{v, cls}], area, band [lo, hi], bars [v], zero, guide, marks {date: [headline]}, dots {date: label},
+     h, yfmt, read(i) -> html, xlabels [left, right] */
   function chart(box, cfg) {
     const x0 = cfg.x || [];
     const n = x0.length;
@@ -179,7 +177,7 @@
         const first = l.v.findIndex((v) => v != null), last = l.v.length - 1 - [...l.v].reverse().findIndex((v) => v != null);
         g += `<path class="area" d="${d}L${x(last).toFixed(1)} ${H - B}L${x(first).toFixed(1)} ${H - B}Z"/>`;
       }
-      if (l.split != null) {   // a line drawn red where it is below another series, e.g. value under paid-in
+      if (l.split != null) {   // red where it's below another line, like value under paid in
         const under = l.v.map((v, i) => v != null && l.split[i] != null && v < l.split[i] ? v : null);
         const runs = under.map((v, i) => v != null ? v : (under[i - 1] != null || under[i + 1] != null) ? l.v[i] : null);
         g += `<path class="ln ${l.cls || ""}" d="${d}"/><path class="ln down" d="${pathOf(runs, x, y)}"/>`;
@@ -223,7 +221,7 @@
     rest();
   }
 
-  // series points onto one axis of dates
+  // lines up series by date
   const axis = (pts) => (pts || []).map((p) => p[0]);
   const along = (x, pts) => { const m = new Map((pts || []).map((p) => [p[0], p[1]])); let last = null; return x.map((t) => m.has(t) ? (last = m.get(t)) : null); };
   const alongFilled = (x, pts) => { const m = new Map((pts || []).map((p) => [p[0], p[1]])); let last = null; return x.map((t) => (m.has(t) ? (last = m.get(t)) : last)); };
@@ -231,7 +229,7 @@
 
   const seg = (name, options, current) => `<div class="seg" role="radiogroup" data-seg="${name}">${options.map(([k, l]) => `<button role="radio" data-k="${k}" aria-checked="${k === current}">${l}</button>`).join("")}</div>`;
 
-  // a price series in its own currency, its headlines ticked under it
+  // price chart with its headlines marked below
   async function seriesChart(box, id, range, { h = 240 } = {}) {
     box.innerHTML = '<div class="skeleton" style="height:' + h + 'px"></div>';
     const s = await load(`series?id=${encodeURIComponent(id)}&range=${range}`);
@@ -243,7 +241,7 @@
       read: (i) => `<span>${wday(x[i])}</span><span><b>${price(v[i], unit)}</b>${i ? ` <span class="${dir(v[i] - v[i - 1])}">${pct(v[i] / v[i - 1] - 1, 2)}</span>` : ""}</span>` });
   }
 
-  // ---------------- readings ----------------
+  // indicators
   const SIGNED = { margin_debt: 1, market_dip: 1, yield_curve: 1 };
   const reading = (r, v) => v == null ? "—" : r.unit === "%" ? (SIGNED[r.id] ? pct(v, 1) : pctU(v, 0)) : r.unit === "pp" ? (SIGNED[r.id] ? numS(v, 2) : num(v, 2)) + " pp" : num(v, v >= 100 ? 0 : 1);
   const readingChange = (r) => r.change == null ? "" : `${r.unit === "%" && r.over !== "1y" ? pp(r.change, 1) : r.unit === "%" ? pct(r.change, 0) : r.unit === "pp" ? numS(r.change, 2) : numS(r.change, 1)} <span>${esc(r.over || "")}</span>`;
@@ -286,7 +284,7 @@
     else chart(plot, { x, lines: [{ v }], h: 230, yfmt: f, zero: SIGNED[r.id], label: r.name, onRead, marks: (state.data.markets || {}).days || {} });
   }
 
-  // Fed meetings as columns: lower at the bottom, same, higher on top
+  // one column per Fed meeting
   function fedColumns(f) {
     const ms = f.meetings || [];
     if (!ms.length) return "";
@@ -304,7 +302,7 @@
     return `<svg viewBox="0 0 ${W} ${h}" style="height:${h}px;display:block;width:100%;margin-top:2px;touch-action:pan-y" data-step="${cw + gap}" role="img" aria-label="rate odds by meeting">${cols}${key}</svg>`;
   }
 
-  // ---------------- home ----------------
+  // home
   function buyRows(b) {
     const orders = {};
     ((b.chosen || {}).orders || []).forEach((o) => (orders[o.symbol] = o));
@@ -376,9 +374,9 @@
     } catch (e) { if (!(e instanceof Expired)) toast(e.message); }
   }
 
-  // ---------------- markets ----------------
+  // markets
   const HORIZONS = [["d1", "1D"], ["w1", "1W"], ["m1", "1M"], ["m3", "3M"], ["ytd", "YTD"], ["y1", "1Y"]];
-  // colour by size: the move over 20% annual volatility scaled to the period, capped at one such move
+  // darker for bigger moves, compared with 20% yearly volatility
   const heatFill = (r, t) => { const k = Math.min(1, Math.abs(r) / (.2 * Math.sqrt(t || 1)));
     return `color-mix(in oklab, var(${r >= 0 ? "--up" : "--down"}) ${Math.round(6 + 49 * k)}%, var(--ground))`; };
 
@@ -483,7 +481,7 @@
     return sec("Returns", "", chips + horizon + body);
   }
 
-  // ---------------- portfolio ----------------
+  // portfolio
   const OVERLAY = ["c2", "c3"];
   function drawPortfolio(root, p) {
     const pf = state.pf;
@@ -623,7 +621,7 @@
     });
   }
 
-  // ---------------- goals ----------------
+  // goals
   function drawGoals(root, g) {
     const goals = g.goals || [];
     const claimed = goals.reduce((a, x) => a + (x.claimed || 0), 0);
@@ -661,7 +659,7 @@
     return sec(`${esc(x.name)} <span class="dim" style="font-weight:400">${eur(x.amount)}</span>`, x.sell_day ? `sell ${day(x.sell_day)} (${inTime(x.sell_day)})` : "no sell day", body);
   }
 
-  // a goal's outlook: the range of past outcomes from today to the sell day, p10 to p90, in euros
+  // possible outcomes until the sell day, p10 to p90
   function cone(box, risk, toSell) {
     const pts = (risk || {}).fan || [];
     if (pts.length < 3) return;
@@ -716,7 +714,7 @@
     } catch (e) { if (!(e instanceof Expired)) out.innerHTML = `<p class="issue">${esc(e.message)}</p>`; }
   }
 
-  // boot
+  // start
   if (demo) document.querySelector(".top").insertAdjacentHTML("beforebegin", '<p class="demo">Demo with made-up data. <a href="https://github.com/evucelic/macro-portfolio-dashboard">Source</a></p>');
   else if (!initData) { gate("<p>Open this from the bot's Dashboard button in Telegram.</p>"); return; }
   const startView = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("view");

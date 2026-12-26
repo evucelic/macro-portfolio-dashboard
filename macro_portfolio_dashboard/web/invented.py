@@ -1,8 +1,5 @@
-"""A made-up market for the public demo: the sources' own numbers may not be republished.
-
-One market drives everything. Its volatility comes in clusters, and each series follows it by a beta plus moves of
-its own. The seeds are fixed, so a day once drawn never changes and the next day only adds to it. Indices start at 100 and
-funds at 10.
+"""Made-up market data for the demo, since the real data can't be republished. The seeds are fixed, so past days
+never change.
 """
 from __future__ import annotations
 
@@ -26,16 +23,16 @@ YEAR = 252
 DAILY_VOL = .0115
 DRIFT = .08
 
-# beta to the market, yearly volatility of its own
+# how much it follows the market, and its own yearly volatility
 GROUPS = {"Indices": (1., .05), "US sectors": (1., .09), "Commodities": (.25, .17), "Bonds": (-.1, .06),
           "Market": (.95, .03), "Style": (1., .05), "Factor": (.95, .05), "Region": (.9, .08), "Other": (.1, .05)}
 OWN = {"^GSPC": (1., 0.), "BTC-USD": (1.2, .5), "NG=F": (.1, .45), "HYG": (.35, .04), "EUNA.DE": (0., .04)}
-# listings of the same thing: a euro listing of a dollar index moves with the euro too
+# a euro listing of a dollar index moves with the euro too
 SAME = {"VUAA": "^GSPC", "SPY": "^GSPC", "SXR8.DE": "^GSPC", "^IXIC": "^NDX", "SXRV.DE": "^NDX", "XDEW.DE": "RSP",
         "VWCG": "^STOXX", "AVWS": "IUSN.DE", "IS3N.DE": "EEM", "4GLD.DE": "GC=F"}
 CURRENCY = {"^STOXX": "EUR", "^STOXX50E": "EUR", "^GDAXI": "EUR", "^FTSE": "GBP", "^N225": "JPY", "000300.SS": "CNY",
             "^HSI": "HKD", "VWCG": "EUR", "AVWS": "EUR"}
-# around, pull back a day, step a day
+# average, pull back per day, step per day
 LEVELS = {"^TNX": (3.6, .002, .045), "^IRX": (2.9, .0015, .03), "EURUSD": (1.12, .002, .005), "EURJPY": (145., .002, .8),
           "EURGBP": (.86, .003, .003), "EURCHF": (1.02, .003, .003), "EURCNY": (7.7, .003, .03), "DX-Y.NYB": (100., .003, .4)}
 INDUSTRIES = ["Semiconductors", "Software", "Banks", "Drug makers", "Internet retail", "Consumer electronics", "Oil and gas",
@@ -49,7 +46,7 @@ NEWS = ["oil slips as supply grows", "Chinese exports beat forecasts", "ECB hold
 
 
 def through(now: datetime) -> date:
-    """The day the data runs to: the VIX is expected from 3:00 in Chicago, before any exchange's daily close."""
+    """VIX starts at 3:00 in Chicago, before any daily close."""
     return (pd.Timestamp(now).tz_convert("America/Chicago") - pd.Timedelta(hours=3)).date()
 
 
@@ -59,13 +56,12 @@ def _draws(name: str, days: int) -> np.ndarray:
 
 @lru_cache(maxsize=2)
 def _market(last: date) -> pd.DataFrame:
-    """The market's daily log return, the variance expected before it and the one expected after it, on every weekday."""
     days = pd.bdate_range(START, last)
     usual = variance = DAILY_VOL ** 2
     rows = []
     for draw in _draws("market", len(days)):
         move = DRIFT / YEAR + math.sqrt(variance) * draw
-        # a fall raises tomorrow's volatility more than a rise does
+        # falls raise volatility more than rises
         ahead = .03 * usual + .87 * variance + (.16 if draw < 0 else .03) * min(move ** 2, 25 * usual)
         rows.append((move, variance, ahead))
         variance = ahead
@@ -102,7 +98,6 @@ def _level(symbol: str, last: date) -> pd.Series:
 
 
 def closes(symbol: str, last: date) -> pd.Series:
-    """Daily closes on the listing's own sessions."""
     same = SAME.get(symbol, symbol)
     _, group, kind = watch.BY_SYMBOL.get(same) or ("", next((g for s, _, g in watch.COMPARISONS if s == same), "Indices"), "price")
     if kind == "level":
@@ -124,14 +119,11 @@ def currency(symbol: str) -> str:
     return CURRENCY.get(symbol, "EUR" if symbol.endswith(".DE") else "USD")
 
 
-# what the bot would have stored
-
 def _payload(series: pd.Series, now: datetime, **meta) -> dict:
     return {"retrieved_at": now.isoformat(), **meta, "closes": {day.strftime("%Y-%m-%d"): float(v) for day, v in series.items()}}
 
 
 def quote_cache(now: datetime) -> dict[str, dict]:
-    """Every entry of the quote cache the dashboard reads."""
     last, result = through(now), {}
     recent = pd.Timestamp(last) - pd.DateOffset(years=10)
     for fund in instruments.DEFAULTS:
@@ -178,7 +170,7 @@ def _market_files(last: date, now: datetime) -> None:
 def _rates_files(last: date) -> None:
     calm = vix(last).rolling(10, min_periods=1).mean()
     ten, bill = _wander("^TNX", last), _wander("^IRX", last)
-    days = ten.index[:-1]   # published a day behind
+    days = ten.index[:-1]   # published a day later
     _write(pd.DataFrame({"date": days, "spread": (1.2 + .05 * calm[days]).round(2).values}), config.CREDIT_CSV)
     _write(pd.DataFrame({"date": days, "spread": (ten - bill)[days].round(2).values,
                          "policy_spread": (.4 * (ten - bill))[days].round(2).values}), config.YIELD_CURVE_CSV)
@@ -199,7 +191,6 @@ def _meeting(after: date) -> date:
 
 
 def _odds(day: date, last: date) -> pd.DataFrame:
-    """The chance of a cut, a hold and a hike at three meetings, as priced on `day`."""
     lean = float(_draws("odds", 9999)[: (day - START).days][-90:].mean()) * 6
     lower = math.floor(float(_wander("^IRX", last).iloc[-1]) * 4) * 25
     stamp = datetime.combine(day, datetime.min.time(), timezone.utc) + timedelta(hours=9)
@@ -245,7 +236,6 @@ def _earnings_files(now: datetime) -> None:
 
 
 def _news(last: date):
-    """(day, title): monthly data, rate decisions, one small story a day, and a line on each day the market jumped."""
     market = _market(last)[-NEWS_DAYS * 5 // 7:]
     for day, move, variance in zip(market.index, market.move, market.variance):
         n = day.toordinal()
@@ -272,7 +262,6 @@ def _headlines_file(last: date, now: datetime) -> None:
 
 
 def write_files(now: datetime) -> None:
-    """The collectors' files, as config names them."""
     last = through(now)
     _volatility_files(last, now)
     _market_files(last, now)

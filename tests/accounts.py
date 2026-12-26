@@ -1,4 +1,4 @@
-"""A stored IBKR statement and the account built from it, shared by the portfolio and web tests."""
+"""A stored IBKR statement, used by the portfolio and web tests."""
 from datetime import date
 from pathlib import Path
 

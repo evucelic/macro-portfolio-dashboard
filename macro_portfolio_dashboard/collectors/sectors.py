@@ -1,9 +1,5 @@
-"""Top industries by market cap and their forward earnings growth (#4/#5), cached to CSV, with the
-constituents behind each estimate (growth, analysts, 30-day revisions, 90-day trend) in a second CSV.
-
-Industry market cap is the sector's market cap times the industry's weight in it, so about 11
-sector requests cover about 145 industries. One estimate request per company covers its growth,
-trend and revisions (all from Yahoo's earningsTrend module).
+"""The largest industries and their expected earnings growth, from Yahoo. An industry's size is its sector's
+market cap times its weight there, which takes 11 requests instead of 145.
 """
 
 import logging
@@ -23,7 +19,6 @@ log = logging.getLogger(__name__)
 
 
 def _industry_market_caps() -> pd.DataFrame:
-    """Market cap for every industry, ranked descending."""
     rows = []
     for sector_key in SECTOR_INDUSTY_MAPPING_LC:
         sector = yf.Sector(sector_key)
@@ -61,8 +56,6 @@ def _company(symbol: str, name: str, weight: float) -> dict:
 
 
 def _industry_earnings_data(industry_key: str) -> dict:
-    """The industry's market-weighted +1y EPS growth over its top constituents with an estimate, and the
-    constituents themselves under "companies"."""
     top = yf.Industry(industry_key).top_companies
     result = {"earnings_growth_estimate_1y": float("nan"), "earnings_growth_estimate_0y": float("nan"),
               "revision_90d": float("nan"), "sampled_companies": 0, "covered_companies": 0, "sampled_weight": 0.,
@@ -108,7 +101,6 @@ def _industry_earnings_data(industry_key: str) -> dict:
 
 
 def update_sector_data(filepath: Path = SECTORS_CSV, companies_path: Path = SECTOR_COMPANIES_CSV) -> str | None:
-    """Refresh the cached top industries and their constituents; the error text, or None."""
     filepath, companies_path = Path(filepath), Path(companies_path)
 
     try:
@@ -149,7 +141,6 @@ def update_sector_data(filepath: Path = SECTORS_CSV, companies_path: Path = SECT
 
 
 def companies(filepath: Path = SECTOR_COMPANIES_CSV) -> pd.DataFrame:
-    """The constituents behind the cached industries; empty before the first refresh that wrote them."""
     try:
         return pd.read_csv(filepath)
     except (OSError, ValueError):
@@ -157,7 +148,6 @@ def companies(filepath: Path = SECTOR_COMPANIES_CSV) -> pd.DataFrame:
 
 
 def sector_performance(filepath: Path = SECTORS_CSV) -> pd.DataFrame:
-    """The cached top industries, largest first, with their market cap and earnings growth."""
     filepath = Path(filepath)
     if time.time() - filepath.stat().st_mtime > SECTOR_MAX_CACHE_AGE_HOURS * 3600:
         raise ValueError("Industry estimate cache exceeds 96h")
@@ -165,13 +155,11 @@ def sector_performance(filepath: Path = SECTORS_CSV) -> pd.DataFrame:
 
 
 def demands_refresh(filepath: Path | str = SECTORS_CSV) -> bool:
-    """A missing, unreadable or expired cache is refreshed now, not at the journal's next daily turn."""
     try:
         sector_performance(filepath)
     except (OSError, ValueError):
         return True
     return False
-
 
 
 if __name__ == "__main__":

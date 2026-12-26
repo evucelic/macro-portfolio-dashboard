@@ -1,5 +1,3 @@
-"""Tests for telegram_bot/app.py: whether the evening refresh is due, and what reached the transport."""
-
 from datetime import date, datetime, timezone
 
 import pytest
@@ -11,9 +9,6 @@ from macro_portfolio_dashboard.telegram_bot import app
 
 @pytest.fixture(autouse=True)
 def reset_state(monkeypatch, tmp_path):
-    """Reset the module-level state, disable the daily report by default, and keep the refresh
-    journal on tmp_path so no test reads or writes the real one.
-    """
     app._state = app._State()
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", -1)
     journal = RefreshJournal(tmp_path / "refresh_journal.json")
@@ -24,7 +19,6 @@ def reset_state(monkeypatch, tmp_path):
 
 @pytest.fixture
 def sent(monkeypatch):
-    """Everything the app hands to the transport, in order, all of it delivered."""
     messages = []
     monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: messages.append(text) or True)
     return messages
@@ -32,7 +26,7 @@ def sent(monkeypatch):
 
 @pytest.fixture
 def undeliverable(monkeypatch):
-    """A transport that swallows everything, the way it does when Telegram is unreachable."""
+    """Telegram can't be reached."""
     attempts = []
     monkeypatch.setattr(app.transport, "send", lambda text, *args, **kwargs: attempts.append(text) and False)
     return attempts
@@ -62,11 +56,8 @@ def test_the_evening_slot_logs_the_session_and_sends_nothing(monkeypatch, sent, 
     rows = checklist_log.read(checklist_log_path)
     assert len(rows) == 1 and rows[0]["session"] == "2026-07-24"
     assert rows[0]["etfs"] == {"VWCG": {"close": 60.5, "observed": "2026-07-24", "currency": "EUR"}}
-    app.handle_tick(result, None, now=_ct(20, day=25))  # Saturday: nothing is sent or logged
+    app.handle_tick(result, None, now=_ct(20, day=25))  # Saturday
     assert sent == [] and len(checklist_log.read(checklist_log_path)) == 1
-
-
-# evening refresh: when it is due, and which reading it uses
 
 
 @pytest.mark.parametrize("now, last_report, due", [
@@ -110,9 +101,6 @@ def test_report_has_nothing_to_show_when_the_tick_failed_with_no_cache():
     assert app.report_result(None, RuntimeError("boom"), None, compute=_never_computes) is None
 
 
-# handle_tick: evening refresh
-
-
 def test_the_evening_refresh_runs_once_a_day_and_sends_nothing(monkeypatch, sent, make_subsignal, make_readings):
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     refreshes = []
@@ -129,7 +117,6 @@ def test_the_evening_refresh_runs_once_a_day_and_sends_nothing(monkeypatch, sent
 def test_handle_tick_force_refreshes_and_recomputes_in_the_evening_slot(
     monkeypatch, sent, make_subsignal, make_readings
 ):
-    """The tick's result was computed before any refresh, so the log must not reuse it."""
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     calls = []
     monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: calls.append(("refresh", kwargs["force"])) or [])
@@ -162,9 +149,6 @@ def test_handle_tick_sends_the_evening_refresh_failures_in_the_same_tick(
     assert any("tab crashed" in s for s in sent)
 
 
-# handle_tick: refresh-failure pushes
-
-
 def test_handle_tick_pushes_a_refresh_failure_once_a_day(sent, reset_state):
     now = datetime.now(timezone.utc)
     reset_state.record("fed_rate", ok=False, error="SessionNotCreated", now=now.astimezone(app.market_hours.ET))
@@ -181,9 +165,6 @@ def test_handle_tick_pushes_a_refresh_failure_once_a_day(sent, reset_state):
 def test_handle_tick_keeps_a_failure_pending_when_the_push_could_not_be_delivered(
     undeliverable, reset_state
 ):
-    """Telegram being down is exactly when collectors tend to be failing too: an attempted
-    push that never arrived must not count as the day's notification.
-    """
     now = datetime.now(timezone.utc)
     reset_state.record("fed_rate", ok=False, error="boom", now=now.astimezone(app.market_hours.ET))
 
@@ -203,7 +184,7 @@ def test_handle_tick_pushes_nothing_when_every_collector_succeeded(sent, reset_s
 
 
 def test_a_late_evening_slot_logs_under_its_own_session(monkeypatch, sent, checklist_log_path, make_subsignal, make_readings):
-    # 23:00 CT on a Friday is already Saturday in New York; the row still belongs to Friday.
+    # 23:00 in Chicago on Friday is Saturday in New York, the row belongs to Friday
     from macro_portfolio_dashboard.signals import checklist_log
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     result = make_readings([make_subsignal("vix", "none", "x")])

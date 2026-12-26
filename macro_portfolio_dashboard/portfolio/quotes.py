@@ -1,4 +1,4 @@
-"""Quotes and daily closes for the listings, benchmarks, EUR/USD and the TIPS yield, cached in the store."""
+"""Quotes and daily closes, cached in the store."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
@@ -12,7 +12,7 @@ from macro_portfolio_dashboard.config import LIVE_CACHE_TTL_SEC, YAHOO_TIMEOUT_S
 from macro_portfolio_dashboard.portfolio import instruments
 
 log = logging.getLogger(__name__)
-# Where a listing's bars are stamped without a zone.
+# for listings whose bars have no time zone
 _ZONES = {'LSE': 'Europe/London', 'XETR': 'Europe/Berlin', 'XAMS': 'Europe/Amsterdam', 'XPAR': 'Europe/Paris',
           'XSWX': 'Europe/Zurich', 'XMIL': 'Europe/Rome', 'XNYS': 'America/New_York'}
 _LOCK = threading.Lock()
@@ -79,7 +79,6 @@ def get(store, instrument, *, now=None, refresh=True):
 
 
 def _each(items, fetch):
-    """fetch(item) for every item concurrently, results in order."""
     items = list(items)
     if len(items) < 2:
         return [fetch(item) for item in items]
@@ -99,7 +98,7 @@ def all_quotes(store, *, now=None, refresh=True):
 
 _DAILY_TTL_SEC = 12 * 3600
 _DAILY_PERIOD = '5y'
-_FX_TTL_SEC = 3600  # the latest EUR/USD close: an hour-old reading is as current as the data
+_FX_TTL_SEC = 3600  # an hour old is fine, it's a daily close
 
 
 def _fetch_closes(yahoo, period):
@@ -115,7 +114,7 @@ def _fetch_closes(yahoo, period):
 
 
 def _cached_series(store, key, yahoo, period, ttl, now, refresh, fetch=None):
-    """(series, stale): unadjusted daily closes kept in the quote cache; the last good copy outlives a failed fetch."""
+    """The last good copy is kept when a fetch fails."""
     with _LOCK:
         cached = store.quote(key)
         age = (now - pd.Timestamp(cached['retrieved_at'])).total_seconds() if cached else None
@@ -149,7 +148,6 @@ def _utc(now):
 
 
 def daily_closes(store, *, now=None, refresh=True):
-    """({symbol: closes in the trading currency}, [symbols served from an old copy])."""
     now, result, stale = _utc(now), {}, []
     listed = instruments.all()
     found = _each(listed, lambda i: _cached_series(store, i.symbol + ':daily', i.yahoo, _DAILY_PERIOD, _DAILY_TTL_SEC, now, refresh))
@@ -162,10 +160,7 @@ def daily_closes(store, *, now=None, refresh=True):
 
 
 def session_closes(store, *, now=None):
-    """{symbol: (close, date, currency)} from a download made now, for the checklist log.
-
-    A cached bar may have been taken mid-session, so a failed download leaves the listing out.
-    """
+    """Always downloads, a cached bar can be from the middle of a session."""
     now, result = _utc(now), {}
     for instrument in instruments.all():
         series, old = _cached_series(store, instrument.symbol + ':daily', instrument.yahoo, _DAILY_PERIOD, 0, now, True)
@@ -175,7 +170,6 @@ def session_closes(store, *, now=None):
 
 
 def eurusd(store, *, now=None, refresh=True):
-    """(dollars per euro, observation date, stale) from the latest daily close; (None, None, True) if never fetched."""
     series, old = _cached_series(store, 'EURUSD:fx', 'EURUSD=X', '5d', _FX_TTL_SEC, _utc(now), refresh)
     if series is None:
         return None, None, True
@@ -183,21 +177,17 @@ def eurusd(store, *, now=None, refresh=True):
 
 
 def eurusd_history(store, *, now=None, refresh=True):
-    """(dollars per euro by day at the ECB reference rate, stale) for converting dollar closes day by day.
-
-    Yahoo's EURUSD=X drifts from the official rate by up to a point over a month; tax and returns use the ECB's.
-    """
+    """ECB rates, because Yahoo's EURUSD=X can be a point off over a month."""
     from macro_portfolio_dashboard.collectors.ecb import reference_rates
     return _cached_series(store, 'EURUSD:ecb', 'ECB EXR USD', None, _DAILY_TTL_SEC, _utc(now), refresh,
                           fetch=lambda: reference_rates('USD', start='2015-01-01'))
 
 
-# Accumulating UCITS ETFs quoted in euros on Xetra, so their closes are total returns for a euro investor.
+# accumulating ETFs in euros on Xetra, so the close is the total return
 BENCHMARKS = {'S&P 500': 'SXR8.DE', 'All-World': 'VWCE.DE'}
 
 
 def benchmarks(store, *, now=None, refresh=True):
-    """({name: daily closes in euros}, [names served from an old copy or missing])."""
     result, stale, now = {}, [], _utc(now)
     found = _each(BENCHMARKS.items(), lambda item: _cached_series(store, item[1] + ':bench', item[1], _DAILY_PERIOD, _DAILY_TTL_SEC, now, refresh))
     for name, (series, old) in zip(BENCHMARKS, found):

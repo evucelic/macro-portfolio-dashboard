@@ -1,7 +1,4 @@
-"""The VIX from two sources: Yahoo's hourly bars, and FRED's daily closes from 1990.
-
-The hourly cache drives the fear rule but covers about two years; the long one only says how unusual today is.
-"""
+"""VIX from Yahoo (hourly, two years) and FRED (daily, from 1990)."""
 
 import logging
 import math
@@ -22,13 +19,12 @@ from macro_portfolio_dashboard.config import (
 
 log = logging.getLogger(__name__)
 
-_RECENT_WINDOW = "5d" # 5 days to have some leeway with failing to fetch
-_MAX_PLAUSIBLE = 200.0  # the record close is under 90; anything near this is a broken download
+_RECENT_WINDOW = "5d" # some room for failed fetches
+_MAX_PLAUSIBLE = 200.0  # the record close is under 90, more than this is a bad download
 
 
 def _download_close(period: str) -> pd.Series | None:
-    """VIX closes for `period` as a UTC-indexed Series, or None if empty."""
-    time.sleep(random.uniform(*FETCH_JITTER_SEC))   # jitter so hourly pulls aren't periodic
+    time.sleep(random.uniform(*FETCH_JITTER_SEC))   # so the hourly requests aren't on a fixed schedule
     data = yf.download(
         VIX_TICKER,
         period=period,
@@ -49,7 +45,6 @@ def _download_close(period: str) -> pd.Series | None:
 
 
 def refresh_vix_cache(filepath: Path = VIX_CSV) -> bool:
-    """Fetch recent VIX and merge into the cache (full history on first run)."""
     filepath = Path(filepath)
     first_run = not filepath.exists()
 
@@ -74,7 +69,6 @@ def refresh_vix_cache(filepath: Path = VIX_CSV) -> bool:
         new = pd.concat([old, new])
         new = new[~new.index.duplicated(keep="last")].sort_index()
 
-    # Keep the provider-supported intraday window bounded on disk.
     cutoff = new.index[-1] - pd.Timedelta(days=VIX_LOOKBACK_DAYS)
     new = new.loc[new.index >= cutoff]
     write_csv(new, filepath, index=True)
@@ -83,7 +77,6 @@ def refresh_vix_cache(filepath: Path = VIX_CSV) -> bool:
 
 
 def load_latest_cached_vix(filepath: Path = VIX_CSV) -> float | None:
-    """Most recent cached VIX close, without fetching; None if absent or invalid."""
     filepath = Path(filepath)
     if not filepath.exists():
         return None
@@ -96,7 +89,6 @@ def load_latest_cached_vix(filepath: Path = VIX_CSV) -> float | None:
 
 
 def vix_change_pct(filepath: Path = VIX_CSV) -> float | None:
-    """Latest VIX close's % change vs the prior trading day's close, or None if too little history."""
     filepath = Path(filepath)
     if not filepath.exists():
         return None
@@ -116,7 +108,7 @@ def _vix_session_is_current(filepath: Path, now: pd.Timestamp) -> bool:
     local = now.tz_convert("America/Chicago")
     schedule = _NYSE.schedule(start_date=(now-pd.Timedelta(days=14)).date(), end_date=local.date())
     dates = schedule.index
-    # VIX opens before equities. Allow one hour for the first hourly observation.
+    # VIX opens before stocks, give the first bar an hour
     if local.hour < 3:
         dates = dates[dates.date < local.date()]
     if len(dates) == 0:
@@ -146,7 +138,6 @@ def get_latest_vix(filepath: Path = VIX_CSV, now: pd.Timestamp | None = None) ->
 
 
 def daily_history(filepath: Path | str = VIX_CSV) -> pd.DataFrame:
-    """Daily last observations for charting and fear context, without fetching."""
     frame = pd.read_csv(filepath, index_col=0)
     frame.index = pd.to_datetime(frame.index, utc=True).tz_convert("America/New_York")
     series = frame["Close"].groupby(frame.index.date).last().dropna()
@@ -170,7 +161,6 @@ def _validate(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def vix_long_history(filepath: Path | str = VIX_HISTORY_CSV) -> pd.DataFrame:
-    """Daily closes (date, vix), ascending. Raises when the file is absent or invalid."""
     return _validate(pd.read_csv(filepath, parse_dates=["date"]))
 
 
@@ -198,7 +188,6 @@ def update_vix_history(filepath: Path | str = VIX_HISTORY_CSV) -> str | None:
 
 
 def with_long_history(recent: pd.DataFrame, filepath: Path | str = VIX_HISTORY_CSV) -> pd.DataFrame:
-    """Prepend older daily closes to the hourly cache's daily rows; the recent rows always win."""
     try:
         older = vix_long_history(filepath)
     except (OSError, ValueError, KeyError):

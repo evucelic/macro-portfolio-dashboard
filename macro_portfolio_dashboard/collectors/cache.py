@@ -1,4 +1,4 @@
-"""Atomic CSV publication shared by the new observation caches."""
+"""Writes CSV files atomically."""
 
 from pathlib import Path
 import tempfile

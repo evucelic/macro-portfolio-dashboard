@@ -1,7 +1,4 @@
-"""The markets the owner follows, the funds the portfolio is compared with, and the currencies to show them in euros.
-
-The bot fetches (it has the internet); the web process only reads what the bot stored in the quote cache.
-"""
+"""The markets, comparison funds and currencies on the dashboard. The bot fetches them, the web process only reads."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -16,7 +13,7 @@ TTL_SEC = 12 * 3600
 PERIOD = "10y"
 
 
-# (Yahoo symbol, name, group, "price" converts to euros and compares rebased; "level" plots as quoted)
+# (Yahoo symbol, name, group, kind): "price" is converted to euros, "level" is shown as it is
 CATALOG = [
     ("^GSPC", "S&P 500", "Indices", "price"), ("^NDX", "Nasdaq 100", "Indices", "price"),
     ("RSP", "S&P 500 equal wt", "Indices", "price"), ("^RUT", "Russell 2000", "Indices", "price"),
@@ -39,10 +36,10 @@ CATALOG = [
     ("TLT", "US Treasuries 20y+", "Bonds", "price"), ("HYG", "US high yield", "Bonds", "price"),
 ]
 BY_SYMBOL = {symbol: (name, group, kind) for symbol, name, group, kind in CATALOG}
-# Currencies shown against the euro (ECB reference rates).
+# from the ECB
 FX = ["USD", "JPY", "GBP", "CHF", "CNY"]
 
-# Euro-listed accumulating funds on Xetra: their closes are a euro investor's total return, no conversion needed.
+# accumulating funds in euros on Xetra, so the close is the total return
 COMPARISONS = [
     ("SXR8.DE", "S&P 500", "Market"), ("EUNL.DE", "MSCI World", "Market"), ("VWCE.DE", "FTSE All-World", "Market"),
     ("XDEW.DE", "S&P 500 equal weight", "Style"), ("SXRV.DE", "Nasdaq 100", "Style"),
@@ -52,10 +49,10 @@ COMPARISONS = [
     ("SXR7.DE", "Eurozone", "Region"), ("VJPA.DE", "Japan", "Region"), ("IS3N.DE", "Emerging markets", "Region"),
     ("4GLD.DE", "Gold", "Other"), ("EUNA.DE", "Global bonds, € hedged", "Other"),
 ]
-# A simple strategy built from two of them: monthly rebalanced back to the weights.
+# a mix, rebalanced monthly
 STRATEGIES = {"60/40 world and bonds": {"VWCE.DE": .6, "EUNA.DE": .4}}
 
-# A quote currency's ECB code and the factor to whole units (London quotes pence).
+# (ECB code, units per whole one), London quotes pence
 CURRENCY = {"GBp": ("GBP", 100.), "GBX": ("GBP", 100.), "ZAc": ("ZAR", 100.), "ILA": ("ILS", 100.)}
 
 
@@ -68,7 +65,6 @@ def fx_key(currency: str) -> str:
 
 
 def wanted(store) -> list[str]:
-    """Every Yahoo symbol the dashboard shows: the catalog, the comparison funds and target listings not held yet."""
     return list(dict.fromkeys([*BY_SYMBOL, *(s for s, _, _ in COMPARISONS), *new_targets(store)]))
 
 
@@ -79,7 +75,7 @@ def new_targets(store) -> list[str]:
 
 
 def listing(store, symbol: str) -> tuple[float | None, str | None]:
-    """(last close in whole units, currency) of a cached listing; (None, None) before the bot has fetched it."""
+    """(None, None) until the bot has fetched it."""
     closes, meta = load(store, symbol)
     if closes is None or not len(closes):
         return None, None
@@ -107,7 +103,7 @@ def _fetch(symbol: str) -> tuple[pd.Series, dict]:
 
 
 def refresh(store, now: datetime | None = None, symbols: list[str] | None = None, fetch=_fetch, ttl: float = TTL_SEC) -> list[str]:
-    """Fetch what is older than `ttl` seconds; returns the symbols that failed. Bot side only."""
+    """Returns the symbols that failed."""
     now = now or datetime.now(timezone.utc)
     failed = []
     currencies = set()
@@ -155,7 +151,6 @@ def _series(payload: dict | None) -> pd.Series | None:
 
 
 def load(store, symbol: str) -> tuple[pd.Series | None, dict]:
-    """(closes as quoted, {name, currency, kind, group, retrieved_at}) from the cache."""
     payload = store.quote(key(symbol)) or {}
     name, group, kind = BY_SYMBOL.get(symbol, (payload.get("name") or symbol, "Funds in €", "price"))
     return _series(payload), {"name": name, "group": group, "kind": kind, "currency": payload.get("currency"),
@@ -163,12 +158,11 @@ def load(store, symbol: str) -> tuple[pd.Series | None, dict]:
 
 
 def fx(store, currency: str) -> pd.Series | None:
-    """Units of `currency` per euro by day (ECB), or None."""
     return _series(store.quote(fx_key(currency)))
 
 
 def in_euros(store, closes: pd.Series, currency: str | None) -> tuple[pd.Series | None, str | None]:
-    """(closes in euros, the ECB currency used) — (closes, None) when already euros, (None, code) when no rate."""
+    """(None, code) when there is no rate."""
     if not currency or currency == "EUR":
         return closes, None
     code, factor = CURRENCY.get(currency, (currency, 1.))
@@ -180,7 +174,6 @@ def in_euros(store, closes: pd.Series, currency: str | None) -> tuple[pd.Series 
 
 
 def comparison_closes(store) -> dict[str, pd.Series]:
-    """{name: euro closes} for every comparison fund and strategy available in the cache."""
     result = {}
     loaded = {}
     for symbol, name, _ in COMPARISONS:
@@ -195,7 +188,6 @@ def comparison_closes(store) -> dict[str, pd.Series]:
 
 
 def rebalanced(closes: dict[str, pd.Series], weights: dict[str, float]) -> pd.Series:
-    """Growth of 1 in `weights`, rebalanced at each month end."""
     frame = pd.concat([closes[s] for s in weights], axis=1, join="inner").dropna()
     frame.columns = list(weights)
     growth = 1 + frame.pct_change().fillna(0.).to_numpy()

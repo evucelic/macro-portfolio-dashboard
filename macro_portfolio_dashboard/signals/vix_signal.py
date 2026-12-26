@@ -1,4 +1,4 @@
-"""Checklist condition #1: the VIX level as fear."""
+"""Checklist #1: VIX."""
 
 import pandas as pd
 
@@ -14,7 +14,7 @@ def _change_suffix(change: float | None) -> str:
 
 
 def score(vix: float | None = None, allow_refresh: bool = True) -> SubSignal:
-    """The latest VIX as a SubSignal; allow_refresh=False serves the cache, fetching only when there is none."""
+    """allow_refresh=False uses the cache if there is one."""
     if vix is None:
         if allow_refresh:
             vix = get_latest_vix()
@@ -40,7 +40,7 @@ def score(vix: float | None = None, allow_refresh: bool = True) -> SubSignal:
     try:
         cached = daily_history()
         if not cached.empty and abs(float(cached.vix.iloc[-1]) - vix) < 0.01:
-            # The rule reads the hourly cache above; decades of daily closes only give it a scale.
+            # the rule uses the hourly data, daily closes only show how unusual it is
             history = with_long_history(cached)
             metrics.update(describe(history.vix, vix, history.date))
             metrics["rule_share"] = float((history.vix >= VIX_SOFT).mean())

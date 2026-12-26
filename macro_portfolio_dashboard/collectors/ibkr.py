@@ -1,8 +1,4 @@
-"""Interactive Brokers Flex Web Service: read-only statements of positions, trades and cash, read daily into the portfolio store.
-
-Absent unless IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID are set. Errors carry IBKR's code and message only; the
-token never reaches a log line or an exception.
-"""
+"""Interactive Brokers statements (Flex Web Service), read daily. The token must never reach a log or an exception."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -22,17 +18,17 @@ BASE_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebServi
 USER_AGENT = "Python/3.11"  # IBKR requires a User-Agent naming the technology and version
 VERSION = "3"
 TIMEOUT_SEC = 30
-POLL_SEC = (2, 3, 5, 8, 13, 20)  # waits while IBKR generates the statement, about a minute in all
+POLL_SEC = (2, 3, 5, 8, 13, 20)  # about a minute in total
 
 NAME = "ibkr"
 HISTORY = "ibkr_history"
-RETRY_HOURS = 3  # a statement not yet covering the last weekday is asked for again after this
-OLDEST = date(2000, 1, 1)  # never ask for history before this, whatever IBKR answers
+RETRY_HOURS = 3  # ask again after this if the last weekday is missing
+OLDEST = date(2000, 1, 1)  # no history before this
 TOKEN_WARNING_DAYS = 14
 
-# Codes meaning "not ready yet, ask again": generation in progress, server busy, too many requests.
+# not ready yet, ask again
 _RETRY = {"1001", "1004", "1005", "1006", "1007", "1008", "1009", "1018", "1019", "1021"}
-# Codes the owner has to act on, in words that say what to do (IBKR Flex Web Service v3 error codes).
+# errors that asking again won't fix
 _ACTIONS = {
     "1011": "the Flex Web Service is not active: enable it under Reporting > Flex Queries",
     "1012": "the token has expired: generate a new one and update IBKR_FLEX_TOKEN",
@@ -94,7 +90,7 @@ class Statement:
 
 
 def _day(value: str) -> date:
-    """Flex dates follow the query's chosen format; accept the ones Client Portal offers."""
+    """Flex dates come in whatever format the query uses."""
     text = value.split(";")[0].split(",")[0].split(" ")[0].strip()
     for pattern in ("%Y%m%d", "%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%d-%b-%y"):
         try:
@@ -120,7 +116,7 @@ def _generated(value: str) -> datetime:
 
 
 def _finest(items, levels: tuple[str, ...]):
-    """Rows at the finest level of detail present, so a query with two levels never counts twice."""
+    """A query can return two levels of detail, count only the finer one."""
     rows = list(items)
     present = {(row.get("levelOfDetail") or "").upper() for row in rows}
     chosen = next((level for level in levels if level in present), None)
@@ -128,10 +124,7 @@ def _finest(items, levels: tuple[str, ...]):
 
 
 def parse(payload: bytes) -> Statement:
-    """One account's Activity statement.
-
-    A missing section raises: an absent <OpenPositions> must not replace stored holdings with nothing.
-    """
+    """Raises when a section is missing, so a broken statement can't empty the stored holdings."""
     root = ET.fromstring(payload)
     if root.tag == "FlexStatementResponse":
         raise FlexError(root.findtext("ErrorCode") or "?", root.findtext("ErrorMessage") or "no statement")
@@ -178,7 +171,7 @@ def parse(payload: bytes) -> Statement:
         elif currency:
             cash[currency] = _number(item.get("endingCash"))
     if not cash and summary is not None:
-        cash = {base: summary}  # no currency breakout: the whole balance, in the base currency
+        cash = {base: summary}  # no breakdown by currency, so all of it is in the base currency
     nav = tuple(sorted(
         (_day(item.get("reportDate")), _number(item.get("cash")), _number(item.get("total")))
         for item in node.iterfind("./EquitySummaryInBase/EquitySummaryByReportDateInBase") if item.get("reportDate")
@@ -186,8 +179,7 @@ def parse(payload: bytes) -> Statement:
     deposits = {}
     for item in _finest(node.iterfind("./CashTransactions/CashTransaction"), ("DETAIL", "SUMMARY")):
         if item.get("type") == "Deposits/Withdrawals":
-            # The day IBKR booked it, which is when the account's value includes it; the
-            # transaction's own time can be a day earlier.
+            # the day IBKR booked it, the transaction itself can be a day earlier
             day = _day(item.get("reportDate") or item.get("dateTime"))
             amount = _number(item.get("amount")) * _number(item.get("fxRateToBase") or "1")
             deposits[day] = deposits.get(day, Decimal(0)) + amount
@@ -204,14 +196,13 @@ def _get(session, url: str, params: dict) -> bytes:
         response = session.get(url, params=params, timeout=TIMEOUT_SEC, headers={"User-Agent": USER_AGENT})
         response.raise_for_status()
     except requests.RequestException as exc:
-        # The request URL carries the token; keep only the kind of failure.
+        # the URL has the token in it, so keep only the type of error
         status = getattr(getattr(exc, "response", None), "status_code", None)
         raise FlexError("http", type(exc).__name__ + (f" {status}" if status else "")) from None
     return response.content
 
 
 def _response(payload: bytes) -> ET.Element | None:
-    """The FlexStatementResponse envelope, or None when the payload is the statement; raises on failure."""
     root = ET.fromstring(payload)
     if root.tag != "FlexStatementResponse":
         return None
@@ -222,7 +213,7 @@ def _response(payload: bytes) -> ET.Element | None:
 
 
 def _statement_url(envelope: ET.Element) -> str:
-    """IBKR's GetStatement URL, accepted only over https on an IBKR host."""
+    """Only https on an IBKR host."""
     url = (envelope.findtext("Url") or envelope.findtext("url") or "").strip()
     parsed = urlparse(url)
     trusted = parsed.scheme == "https" and (parsed.hostname or "").endswith(".interactivebrokers.com")
@@ -230,10 +221,7 @@ def _statement_url(envelope: ET.Element) -> str:
 
 
 def fetch(token: str, query_id: str, *, period: tuple[date, date] | None = None, session=None, sleep=time.sleep) -> bytes:
-    """The statement XML for `query_id`, polling while IBKR generates it.
-
-    `period` (first and last day, at most 365 days) overrides the query's own period.
-    """
+    """IBKR allows at most 365 days per statement."""
     session = session or requests.Session()
     params = {"t": token, "q": query_id, "v": VERSION}
     if period:
@@ -269,7 +257,6 @@ def _store(store):
 
 
 def update(store=None, *, now: datetime | None = None, fetch=fetch) -> str | None:
-    """Download, validate and store one statement; the error text on failure, else None."""
     now = now or datetime.now(timezone.utc)
     payload = fetch(os.environ["IBKR_FLEX_TOKEN"], os.environ["IBKR_FLEX_QUERY_ID"])
     statement = parse(payload)
@@ -278,7 +265,6 @@ def update(store=None, *, now: datetime | None = None, fetch=fetch) -> str | Non
 
 
 def backfill(store=None, *, fetch=fetch) -> str | None:
-    """Store the 365 days before the oldest stored day, one statement per call."""
     store = _store(store)
     start = store.history_from()
     if not start or store.history_complete():
@@ -294,7 +280,6 @@ def backfill(store=None, *, fetch=fetch) -> str | None:
 
 
 def history_due(store=None) -> bool:
-    """Whether the stored history still starts after the account opened."""
     store = _store(store)
     start = store.history_from()
     return bool(start) and start > OLDEST and not store.history_complete()
@@ -308,7 +293,6 @@ def last_weekday(today: date) -> date:
 
 
 def demands_refresh(store=None, *, now: datetime | None = None) -> bool:
-    """True while the stored statement ends before the last weekday and no read happened lately."""
     now = now or datetime.now(timezone.utc)
     account = _store(store).account()
     if not account.get("statement_to"):
@@ -320,7 +304,7 @@ def demands_refresh(store=None, *, now: datetime | None = None) -> bool:
 
 
 def token_days_left(today: date) -> int | None:
-    """Days until IBKR_FLEX_TOKEN_EXPIRES (YYYY-MM-DD), None when unset; IBKR does not report the expiry."""
+    """IBKR doesn't report when the token expires, so it comes from .env."""
     value = os.environ.get("IBKR_FLEX_TOKEN_EXPIRES", "").strip()
     try:
         return (date.fromisoformat(value) - today).days if value else None

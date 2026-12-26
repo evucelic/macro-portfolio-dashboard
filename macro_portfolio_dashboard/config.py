@@ -1,120 +1,105 @@
-"""Thresholds, tickers, data-source IDs, and file paths for all indicators."""
+"""Thresholds, tickers, sources and file paths."""
 
 import os
 from datetime import timedelta
 from pathlib import Path
 
-# Paths
-# data/ is a mounted volume, so it sits beside the package rather than inside it.
+# data/ is a mounted volume, so it isn't inside the package
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 
 VIX_CSV = DATA_DIR / "vixdata.csv"
-VIX_HISTORY_CSV = DATA_DIR / "vixhistory.csv"  # long daily closes, context only
+VIX_HISTORY_CSV = DATA_DIR / "vixhistory.csv"  # daily, from 1990
 FEDWATCH_CSV = DATA_DIR / "fedwatch.csv"
 MARGIN_DEBT_CSV = DATA_DIR / "margindebt.csv"
 SECTORS_CSV = DATA_DIR / "sectors.csv"
-SECTOR_COMPANIES_CSV = DATA_DIR / "sector_companies.csv"  # the constituents behind each industry's estimate
+SECTOR_COMPANIES_CSV = DATA_DIR / "sector_companies.csv"
 MARKET_DAILY_CSV = DATA_DIR / "marketdaily.csv"
 CREDIT_CSV = DATA_DIR / "creditbaa.csv"  # Baa spread (credit.csv is a different series)
 YIELD_CURVE_CSV = DATA_DIR / "yieldcurve.csv"
-CHECKLIST_LOG = DATA_DIR / "checklistlog.jsonl"  # append-only, one line per NYSE session
-CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # latest Selenium session only, for "Chrome instance exited"
-REFRESH_JOURNAL_JSON = DATA_DIR / "refresh_journal.json"  # how each macro collector is doing
+CHECKLIST_LOG = DATA_DIR / "checklistlog.jsonl"  # one line per NYSE session
+CHROMEDRIVER_LOG = DATA_DIR / "chromedriver.log"  # last Selenium session only
+REFRESH_JOURNAL_JSON = DATA_DIR / "refresh_journal.json"
 
-# Tickers
 VIX_TICKER = "^VIX"
 VIX_INTERVAL = "1h"
 VIX_LOOKBACK_DAYS = 729   # Yahoo caps 1h intraday history at ~730 days
-VIX_HISTORY_SERIES = "VIXCLS"  # Cboe daily close via FRED, from 1990
+VIX_HISTORY_SERIES = "VIXCLS"
 
-# The checklist rules as set on 2026-11-05 (41bf741); logged with every session so a later
-# change of rules never mixes with these in the scorecard.
+# checklist rules from 2026-11-05, saved with every session so results under different rules aren't mixed
 CHECKLIST_RULES = "2026-11-05"
 
-# VIX thresholds (#1): higher VIX = more fear = potential buying dip
-VIX_STRONG = 30.0      # strong "fear" signal
-VIX_SOFT = 22.0        # soft signal band
-VIX_OPTIMISTIC = 10.0  # very low / complacent
+# VIX: higher means more fear
+VIX_STRONG = 30.0
+VIX_SOFT = 22.0
+VIX_OPTIMISTIC = 10.0
 VIX_WINDOW_START_HOUR_CT = 2   # VIX starts moving ~2am Central
 VIX_WINDOW_END_HOUR_CT = 20    # ...and is done moving by ~8pm Central
 
-# Fed rate (#2): CME FedWatch
 FEDWATCH_TOOL_URL = "https://cmegroup-tools.quikstrike.net/User/QuikStrikeTools.aspx?viewitemid=IntegratedFedWatchTool"
 FEDWATCH_MAX_AGE_HOURS = 48
 FEDWATCH_HISTORY_CSV = DATA_DIR / "fedwatch_history.csv"
 FEDWATCH_URL = "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html"
 
-# Fetch hardening (anti bot-detection / rate-limiting)
-FETCH_JITTER_SEC = (2.0, 12.0)  # random pause before an external fetch, so it isn't periodic
+FETCH_JITTER_SEC = (2.0, 12.0)
 SCRAPE_RETRIES = 3
-SCRAPE_BACKOFF_SEC = 5.0        # base for exponential backoff between scrape retries
-# CME's JS-heavy page has taken 60s+ to render in production.
+SCRAPE_BACKOFF_SEC = 5.0
+# CME's page has taken over a minute to load
 FEDWATCH_PAGE_LOAD_TIMEOUT_SEC = 120
 
-# FINRA margin debt (#3)
 MARGIN_XLSX_URL = "https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx"
 MARGIN_SHEET_NAME = "Customer Margin Balances"
 MARGIN_DELEVERAGE_MONTHS = 1    # min consecutive months of decrease = deleveraging
-MARGIN_REFRESH_WINDOW_DAY = 21  # FINRA's stated "third week"; past this, expect a newer release
+MARGIN_REFRESH_WINDOW_DAY = 21  # FINRA publishes in the third week
 
-# Indexes behind the dip and the Markets table
 INDEX_TICKERS = {"SPY": "SPY", "NASDAQ": "^IXIC", "DOW": "^DJI"}
 OPTIONAL_INDEX_TICKERS = {"EURO50": "^STOXX50E"}
-MARKET_DIP_THRESHOLD = -0.05        # 5% below the recent closing high qualifies, even on rebound days
-MARKET_DRAWDOWN_SESSIONS = 63       # prior completed sessions; current price is compared with their closing high
+MARKET_DIP_THRESHOLD = -0.05        # 5% below the recent high
+MARKET_DRAWDOWN_SESSIONS = 63       # sessions the high is taken from
 MARKET_TREND_SESSIONS = 200
 MARKET_TREND_SLOPE_SESSIONS = 20
 MARKET_BOOTSTRAP_PERIOD = "max"
-MARKET_DAILY_PERIOD = "5y"          # bootstrap history; incremental requests between daily full reconciliations
+MARKET_DAILY_PERIOD = "5y"
 
-# Leading industries (#4/#5): top industries by market cap, earnings growth
-SECTOR_TOP_N = 5              # how many top industries (by market cap, across all sectors) to consider
-EARNINGS_INDUSTRIES = 12      # industries collected and shown; the checklist reads the top SECTOR_TOP_N of them
-SECTOR_GROWTH_QUORUM = 3      # at least this many of the top N must have positive forward earnings growth
-SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # covered weight / sampled top-constituent weight
+SECTOR_TOP_N = 5
+EARNINGS_INDUSTRIES = 12      # industries shown, the checklist uses the first SECTOR_TOP_N
+SECTOR_GROWTH_QUORUM = 3      # how many of those need expected growth
+SECTOR_MIN_ESTIMATE_COVERAGE = 0.60  # share of the industry's weight that needs an estimate
 SECTOR_MAX_CACHE_AGE_HOURS = 96
-SECTOR_TOP_CONSTITUENTS = 8   # top-weighted companies per industry sampled for earnings growth
+SECTOR_TOP_CONSTITUENTS = 8   # companies per industry
 
-# Sent to public data sources instead of python-requests' default, which some of them refuse.
+# some sources refuse the default user agent of requests
 USER_AGENT = "macro-portfolio-dashboard/1.0"
 
-# The API host, not fred.stlouisfed.org: Akamai there refuses scripts and stalls datacenter IPs.
+# the API host, because the website blocks scripts
 # Needs FRED_API_KEY (free, fredaccount.stlouisfed.org/apikeys).
 FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
 
-# Yield curve (#7): 10y-3m Treasury spread, context only
 YIELD_CURVE_SERIES = "T10Y3M"
-YIELD_CURVE_STEEP = 1.0            # bucket avg spread (pp) at/above this = supportive regime
-YIELD_CURVE_DEEP_INVERSION = -1.0  # two consecutive bucket avgs at/below this = deep inversion
-# Policy spread: 2y Treasury minus effective fed funds, built from its two legs (FRED dropped
-# T2YFF). Negative = cuts priced in; context only.
+YIELD_CURVE_STEEP = 1.0            # the curve counts as supportive from this average (pp)
+YIELD_CURVE_DEEP_INVERSION = -1.0  # two averages in a row at or below this count as inverted
+# 2y Treasury minus fed funds, negative means cuts are priced in
 TWO_YEAR_SERIES = "DGS2"
 FED_FUNDS_SERIES = "DFF"
-# Both spreads are read in fixed 3-week buckets: 92% agreement with calendar-month averages
-# since 1982, without the up to two months of lag a "last complete month" rule carries.
+# averaged over 3-week blocks: matches monthly averages 92% of the time since 1982, without waiting for the month to end
 YIELD_CURVE_BUCKET_DAYS = 21
-# Consecutive complete buckets below fed funds before calling cuts priced in. The daily spread
-# crossed zero 406 times since 1982 and only 7 episodes lasted; two buckets cuts that to 14
-# fires in 44 years, still landing a median 26 days before each sustained episode began.
+# blocks in a row below fed funds before it counts, one is too noisy (406 crossings since 1982, 7 real episodes)
 POLICY_SPREAD_NEG_BUCKETS = 2
 
-# Credit context, never a checklist condition
-# Moody's Baa corporate yield minus the 10-year Treasury, daily since 1986: long enough to define "stressed".
+# Moody's Baa yield minus the 10-year Treasury, daily since 1986
 CREDIT_SERIES = "BAA10Y"
 CREDIT_CHANGE_SESSIONS = (5, 21)
-CREDIT_STRESS_PERCENTILE = 0.80    # stressed = at or above this share of its own recent readings
+CREDIT_STRESS_PERCENTILE = 0.80    # stressed from this share of its own past
 CREDIT_STRESS_WINDOW = 2520        # about 10 years of sessions
-CREDIT_STRESS_MIN_OBS = 1260       # fewer than about 5 years cannot define "stressed"
-CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # calendar-day tolerance for weekends/holidays
+CREDIT_STRESS_MIN_OBS = 1260       # about 5 years
+CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # days, for weekends and holidays
 
-# Runner cadence
-# Two ticks: spares a rate-limited source without losing a day to a transient failure.
+# two ticks, so a short outage doesn't cost the day
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
-TICK_INTERVAL_SEC = 3600  # 1h between ticks in --loop mode
-DAILY_REPORT_HOUR_CT = 20  # 8pm Central: forced macro refresh and the session's checklist log line
+TICK_INTERVAL_SEC = 3600  # 1h
+DAILY_REPORT_HOUR_CT = 20  # 8pm Central, when macro data is refreshed and the checklist is logged
 
-# Resource and fetch budgets (overridable on small deployments)
+# limits for a small server
 LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))
 YAHOO_TIMEOUT_SEC = 20
 CHROME_VERBOSE_LOG = os.environ.get("CHROME_VERBOSE_LOG", "0") == "1"

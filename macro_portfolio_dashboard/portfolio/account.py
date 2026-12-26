@@ -1,4 +1,4 @@
-"""The account as one read: the IBKR statement, cached prices and the history the dashboard draws from."""
+"""Everything the dashboard needs about the account, in one read."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,7 +8,7 @@ import pandas as pd
 
 from macro_portfolio_dashboard.portfolio import instruments, performance, plan
 
-_RECONCILE_TOLERANCE = 0.005  # holdings plus cash may differ from IBKR's total by rounding, not more
+_RECONCILE_TOLERANCE = 0.005  # IBKR's total can differ by rounding
 
 
 @dataclass
@@ -45,7 +45,6 @@ def base_cash(account: Account) -> float:
 
 
 def reconcile(account: Account) -> str | None:
-    """Holdings plus cash against IBKR's total for the statement's last day; a message when they differ."""
     if not account.nav or not account.positions:
         return None
     day, _, total = account.nav[-1]
@@ -74,7 +73,7 @@ def euro_closes(account: Account) -> dict:
 
 
 def history(account: Account) -> History | None:
-    # IBKR reports zeros before the first deposit; the last one lets that deposit start from €0.
+    # IBKR sends zeros before the first deposit
     funded = next((i for i, (_, _, total) in enumerate(account.nav) if total > 0.01), len(account.nav))
     nav = account.nav[max(funded - 1, 0):]
     if len(nav) < 2:
@@ -84,7 +83,6 @@ def history(account: Account) -> History | None:
 
 
 def history_from(account: Account) -> date | None:
-    """Oldest day of IBKR history: the backfill's record, else the first daily value."""
     if account.meta.get("history_from"):
         return date.fromisoformat(account.meta["history_from"])
     return account.nav[0][0] if account.nav else None

@@ -1,4 +1,3 @@
-"""The account against a target mix, whole-share orders for its cash, and entries against the month."""
 from decimal import Decimal
 
 import numpy as np
@@ -18,7 +17,7 @@ def held(**quantities):
 
 
 def closes(start="2025-01-01", end="2026-11-13", level=100., swing=2.):
-    """Business-day closes alternating around a level, so every month averages the level."""
+    """Alternates around a level, so every month averages it."""
     index = pd.bdate_range(start, end)
     return pd.Series(level + swing * np.where(np.arange(len(index)) % 2, 1, -1), index=index)
 
@@ -26,9 +25,6 @@ def closes(start="2025-01-01", end="2026-11-13", level=100., swing=2.):
 def buy(day, symbol, quantity, price, commission="1.25", trade_id=None):
     return {"trade_id": trade_id or f"{day}{symbol}", "symbol": symbol, "currency": "EUR", "trade_date": day,
             "quantity": str(quantity), "price": str(price), "commission": commission, "commission_currency": "EUR"}
-
-
-# allocation
 
 
 def test_weights_are_in_euros_and_include_cash():
@@ -55,9 +51,6 @@ def test_a_live_quote_wins_over_ibkrs_last_mark_price():
     positions = {"VUAA": {"mark_price": "140"}, "VWCG": {"mark_price": "59"}}
 
     assert plan.prices([{"symbol": "VUAA", "price": 143.}, {"symbol": "VWCG", "price": None}], positions) == {"VUAA": 143., "VWCG": 59.}
-
-
-# purchase plan
 
 
 def test_orders_are_whole_shares_within_the_cash():
@@ -126,9 +119,6 @@ def test_too_little_cash_for_one_share_after_fees_says_so():
     result = plan.purchase_plan(20, {}, PRICES, EURUSD, MIX)
 
     assert result["chosen"] is None and result["options"] == []
-
-
-# entries
 
 
 def test_entries_are_judged_against_their_month_and_against_chance():

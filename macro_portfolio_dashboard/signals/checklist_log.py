@@ -1,7 +1,4 @@
-"""Append-only log of each session's checklist, for judging it on days it had not yet seen.
-
-One JSON line per NYSE session. Rows are never rewritten, so later data revisions cannot leak in.
-"""
+"""Log of every session's checklist, one JSON line each. Never rewritten, so later data revisions can't change it."""
 from __future__ import annotations
 
 import json
@@ -41,7 +38,7 @@ def _reading(signal, status=None) -> dict:
 
 
 def row(result: Readings, session: str, now: datetime, etf_closes: dict | None = None) -> dict:
-    """The log line for one session; `etf_closes` is {symbol: (close, date, currency)}."""
+    """`etf_closes` is {symbol: (close, date, currency)}."""
     by_name = {signal.name: signal for signal in result.subsignals}
     conditions = {}
     for name in REQUIRED_SIGNALS:
@@ -61,7 +58,7 @@ def row(result: Readings, session: str, now: datetime, etf_closes: dict | None =
 
 
 def read(path: Path | None = None) -> list[dict]:
-    """Every logged session, oldest first; a torn last line (a crash mid-write) is skipped."""
+    """Skips a half-written last line."""
     try:
         text = Path(path or CHECKLIST_LOG).read_text()
     except FileNotFoundError:
@@ -76,7 +73,7 @@ def read(path: Path | None = None) -> list[dict]:
 
 
 def append(entry: dict, path: Path | None = None) -> bool:
-    """Add one session's line unless that session is already logged. Returns whether it wrote."""
+    """False when the session is already logged."""
     path = Path(path or CHECKLIST_LOG)
     with _LOCK:
         if any(item.get("session") == entry["session"] for item in read(path)):
@@ -85,7 +82,7 @@ def append(entry: dict, path: Path | None = None) -> bool:
         text = path.read_text() if path.exists() else ""
         line = json.dumps(entry, allow_nan=False, separators=(",", ":"))
         with path.open("a") as handle:
-            # A torn line left by a crash would otherwise swallow this one.
+            # after a crash the last line can be cut off
             handle.write(("\n" if text and not text.endswith("\n") else "") + line + "\n")
             handle.flush()
             os.fsync(handle.fileno())

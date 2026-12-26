@@ -1,4 +1,3 @@
-"""Stories: which real headlines make the daily message, and which one sums up the close."""
 from datetime import datetime, timedelta, timezone
 
 import pytest

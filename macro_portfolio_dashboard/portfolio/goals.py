@@ -1,7 +1,5 @@
-"""Goals: an amount, an optional window, and the day its euros leave the market.
-
-The money stays invested until the sell day, then goes to safe money (T-bills or XEON) until it is spent.
-Goals claim the account's after-tax value in priority order; no lot belongs to a goal.
+"""Savings goals. The money stays invested until the sell day. Goals take their share in order, and no lot
+belongs to a goal.
 """
 from __future__ import annotations
 
@@ -19,12 +17,12 @@ MONTHS = {name: number for number, name in enumerate(
 class Goal:
     name: str
     amount: float
-    start: date | None = None     # first day the money may be spent; None for an open-ended goal
-    end: date | None = None       # last day of the window
-    sell: date | None = None      # when the euros leave the market; defaults to the window's start
-    hard: bool = False            # the amount and the date cannot give
-    shrink: float = 0.            # share of the amount that may be dropped
-    slip_months: int = 0          # months the window may move later
+    start: date | None = None     # first day the money is needed, None if open
+    end: date | None = None
+    sell: date | None = None      # defaults to the start
+    hard: bool = False            # amount and date are fixed
+    shrink: float = 0.            # share of the amount that can be dropped
+    slip_months: int = 0          # months it can wait
     note: str = ""
 
     @property
@@ -74,7 +72,7 @@ _FLAGS = [
 
 
 def parse(text: str, today: date) -> Goal:
-    """'Car 10000 by 2027-06 sell 2027-03 hard' -> Goal. Name first, then the amount in euros."""
+    """'Car 10000 by 2027-06 sell 2027-03 hard' -> Goal"""
     m = re.fullmatch(r"\s*(.+?)\s+€?(\d[\d,.]*)\s*(?:eur|€)?\s*(.*)", text, flags=re.IGNORECASE)
     if not m:
         raise ValueError("Write a name and an amount: Car 10000 by 2027-06")
@@ -102,12 +100,11 @@ def parse(text: str, today: date) -> Goal:
 
 
 def by_sale(goals: list[Goal]) -> list[Goal]:
-    """Earliest sale first; goals with no sell day come last, in the order they were added."""
+    """Goals without a sell day go last."""
     return sorted(goals, key=lambda g: (g.sell_day is None, g.sell_day or date.max))
 
 
 def funding(goals: list[Goal], available: float, today: date) -> list[dict]:
-    """Each goal's claim on `available` after-tax euros, earliest sale first."""
     left = max(0., available)
     rows = []
     for goal in by_sale(goals):

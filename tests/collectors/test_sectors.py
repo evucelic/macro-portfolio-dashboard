@@ -1,5 +1,3 @@
-"""Industry earnings estimates: weighted by company, with the coverage behind them."""
-
 from unittest.mock import MagicMock, patch
 
 import pandas as pd

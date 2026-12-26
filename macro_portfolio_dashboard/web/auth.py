@@ -1,8 +1,5 @@
-"""Only the owner's Telegram Mini App launch may read or change the dashboard; there is no other way in.
-
-Check per core.telegram.org/bots/webapps: key = HMAC_SHA256(key="WebAppData", msg=bot_token);
-hash = HMAC_SHA256(key, sorted "key=value" lines without `hash`). The web process holds only that derived
-key: it can verify launches but cannot drive the bot.
+"""Checks that a request comes from the owner's Telegram (core.telegram.org/bots/webapps). This process only has
+the derived key, so it can't control the bot.
 """
 from __future__ import annotations
 
@@ -16,7 +13,7 @@ from urllib.parse import parse_qsl
 
 from macro_portfolio_dashboard import config
 
-READ_AGE = 6 * 3600       # a launch older than this must reopen the app
+READ_AGE = 6 * 3600       # reopen the app after this
 WRITE_AGE = 3600
 MAX_INIT_DATA = 4096
 KEY_FILE = config.DATA_DIR / "web" / "webapp.key"
@@ -31,7 +28,7 @@ def webapp_key(bot_token: str) -> bytes:
 
 
 def write_key(bot_token: str, path: Path = KEY_FILE) -> None:
-    """The bot leaves the derived key where the web container can read it, owner-only."""
+    """The bot writes the key where the web container can read it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(path.parent, 0o700)
     temp = path.with_suffix(".tmp")
@@ -52,7 +49,7 @@ def read_key(path: Path = KEY_FILE) -> bytes | None:
 
 
 def check_init_data(init_data: str, key: bytes, owner_id: int, max_age: int, now: float | None = None) -> dict:
-    """The Telegram user in `init_data` if it is signed for this bot, recent and the owner's; else Denied."""
+    """Raises Denied unless signed for this bot, recent and from the owner."""
     if not init_data or not key or not owner_id:
         raise Denied("missing")
     if len(init_data) > MAX_INIT_DATA:

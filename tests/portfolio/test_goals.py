@@ -1,4 +1,3 @@
-"""Goals: read from one line of text, then funded in priority order from the after-tax value."""
 from datetime import date
 
 import pytest

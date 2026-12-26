@@ -1,4 +1,3 @@
-"""The dashboard API over a synthetic IBKR statement: strict JSON, euros everywhere, goals and settings editable in the app."""
 from datetime import date, datetime, timezone
 import json
 

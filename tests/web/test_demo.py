@@ -1,4 +1,3 @@
-"""The public demo: plain files over an invented market and account, with nothing missing."""
 from datetime import datetime, timedelta, timezone
 import json
 import subprocess
@@ -28,7 +27,7 @@ demo.build(Path(sys.argv[2]))
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
-    # an interpreter of its own: the collectors take their file paths from config when they are imported
+    # in its own process, because the collectors read their paths when imported
     data, site = tmp_path_factory.mktemp("data"), tmp_path_factory.mktemp("built") / "site"
     done = subprocess.run([sys.executable, "-c", BUILD, str(data), str(site)], cwd=config.ROOT, capture_output=True, text=True, timeout=180)
     assert done.returncode == 0, done.stderr[-2000:]
@@ -40,7 +39,7 @@ def reply(site, request):
 
 
 def test_nothing_is_missing(built):
-    """A new data source needs an invented counterpart, or the demo shows it as missing."""
+    """New data sources need made-up data too."""
     data, site = built
     store = PortfolioStore(data / "portfolio.sqlite3")
     wanted = [*(watch.key(s) for s in watch.wanted(None)), *(watch.fx_key(c) for c in watch.FX), "EURUSD:fx"]

@@ -1,4 +1,3 @@
-"""Headlines: every feed format parses, a seen item is never rewritten, one broken source never stops the rest."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 

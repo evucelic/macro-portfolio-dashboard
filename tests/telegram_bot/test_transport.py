@@ -1,5 +1,3 @@
-"""Tests for telegram_bot/transport.py: the wire, and what it does when the wire is down."""
-
 import pytest
 import requests
 

@@ -1,6 +1,5 @@
-"""Headlines from central banks, data agencies and market desks, kept with when we first saw them.
-
-Feeds are RSS, Atom or RDF. A row is never rewritten: first_seen is what a chart may use without hindsight.
+"""Headlines from central banks, statistics offices and news feeds. Rows are never rewritten, so first_seen is
+when it was really seen.
 """
 from __future__ import annotations
 
@@ -63,18 +62,18 @@ _SOURCE_TIER = {"fed": 3, "ecb": 3, "boj": 3, "fed_speech": 4, "ecb_research": 4
                 "earnings": 3, "markets": 3, "macro": 3, "other": 4}
 
 
-# evergreen pages and data dumps that feeds re-post: never news
+# evergreen pages and data dumps that feeds repost
 _NOISE = re.compile(r"\bLatest Numbers\b|\bComprehensive Data Set\b|\btracker\b|\bAccounts \(|\bCurrent Account Balances\b|"
                     r"\b(Research|Working) Paper\b|\bLatest .{0,30} News and Analysis\b", re.I)
 
 
 def classify(title: str, summary: str = "", source_category: str = "other", source_region: str = "global"):
-    """(category, tier, region): the first rule matching the title, else the summary, else the source's own."""
+    """(category, tier, region) from the first rule that matches the title, then the summary, then the source."""
     if _NOISE.search(title or ""):
         return "other", 4, source_region
     for text, lowest in ((title, 1), (summary, 2)):
         for category, tier, region, pattern in _RULES:
-            # a summary can suggest a topic but never makes an item always-marked
+            # a summary alone never makes an item tier 1
             if pattern.search(text or ""):
                 return category, max(tier, lowest), region
     return source_category, _SOURCE_TIER.get(source_category, 4), source_region
@@ -107,7 +106,6 @@ def _text(node, *names):
 
 
 def _when(value: str):
-    """(UTC datetime, precision) from RFC 822 or ISO 8601; None when unreadable."""
     value = (value or "").strip()
     if not value:
         return None, None
@@ -130,7 +128,6 @@ def _clean(text: str, limit: int = 500) -> str:
 
 
 def parse_feed(content: bytes) -> list[dict]:
-    """Items of an RSS 2.0, RDF/RSS 1.0 or Atom document."""
     root = ET.fromstring(content.lstrip(b"\xef\xbb\xbf").strip())
     items = [n for n in root.iter() if n.tag.rsplit("}", 1)[-1] in ("item", "entry")]
     result = []
@@ -150,7 +147,6 @@ def _key(source: str, item: dict) -> str:
 
 
 def store(db, source: str, items: list[dict], now: datetime, category="other", region="global") -> int:
-    """Insert unseen items; returns how many were new. A seen item keeps its first row untouched."""
     rows = []
     for item in items:
         cat, tier, reg = classify(item["title"], item.get("summary", ""), category, region)
@@ -160,7 +156,7 @@ def store(db, source: str, items: list[dict], now: datetime, category="other", r
                      cat, tier, reg, TAXONOMY))
     before = db.total_changes
     with db:
-        # named columns: older databases have one more
+        # older databases have one more column
         db.executemany("""INSERT OR IGNORE INTO items (key, source, title, summary, url, published_at, precision, first_seen,
             category, tier, region, taxonomy) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
     return db.total_changes - before
@@ -193,7 +189,6 @@ def poll(db, source, now: datetime, session=None) -> int:
 
 
 def collect(now: datetime | None = None, path=None, sources=SOURCES) -> dict:
-    """Poll every source that is due; one failing source never stops the rest. {source: new items or error}."""
     now = now or datetime.now(timezone.utc)
     db = connect(path)
     result = {}
@@ -209,7 +204,6 @@ def collect(now: datetime | None = None, path=None, sources=SOURCES) -> dict:
 
 
 def between(start: datetime, end: datetime, path=None, max_tier: int = 3) -> list[dict]:
-    """Items published in [start, end) at or below `max_tier`, oldest first, timestamps as aware datetimes."""
     db = connect(path)
     try:
         rows = db.execute("SELECT * FROM items WHERE published_at >= ? AND published_at < ? ORDER BY published_at",
@@ -220,7 +214,7 @@ def between(start: datetime, end: datetime, path=None, max_tier: int = 3) -> lis
     result = []
     for row in rows:
         item = dict(row)
-        # classify again so a rule change applies to everything already stored
+        # classify again, the rules may have changed since it was stored
         category, region = defaults.get(item["source"], ("other", "global"))
         item["category"], item["tier"], item["region"] = classify(item["title"], item.get("summary") or "", category, region)
         if item["tier"] <= max_tier:

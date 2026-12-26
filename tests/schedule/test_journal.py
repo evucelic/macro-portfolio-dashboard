@@ -1,10 +1,3 @@
-"""Tests for schedule/journal.py: the retry/daily gating, the once-a-day failure dedup, and
-the JSON persistence behind them.
-
-Every clock is a literal passed in, and every journal is built on tmp_path, so nothing here
-monkeypatches time or touches the real data directory.
-"""
-
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,8 +13,6 @@ BACKOFF = timedelta(hours=2)
 
 
 class _FakeCollector:
-    """The Refreshable contract: a name, and a domain rule that can demand a refresh."""
-
     def __init__(self, name="fed_rate", demands=False):
         self.name = name
         self._demands = demands
@@ -32,9 +23,6 @@ class _FakeCollector:
 
 def _journal(tmp_path, backoff=BACKOFF):
     return RefreshJournal(tmp_path / "refresh_journal.json", backoff=backoff)
-
-
-# due(): the single timing authority
 
 
 def test_due_when_never_attempted(tmp_path):
@@ -70,7 +58,6 @@ def test_due_again_once_the_backoff_window_elapses(tmp_path):
 
 
 def test_a_domain_demand_overrides_the_daily_gate(tmp_path):
-    """margin_debt's FINRA checkpoint: a success today doesn't mean there's nothing new to find."""
     journal = _journal(tmp_path)
     journal.record("margin_debt", ok=True, error=None, now=MORNING)
 
@@ -78,14 +65,10 @@ def test_a_domain_demand_overrides_the_daily_gate(tmp_path):
 
 
 def test_a_domain_demand_does_not_override_the_backoff(tmp_path):
-    """Backoff is about the collector being broken right now; no domain rule argues with that."""
     journal = _journal(tmp_path)
     journal.record("margin_debt", ok=False, error="HTTPError: 503", now=MORNING)
 
     assert journal.due(_FakeCollector("margin_debt", demands=True), MORNING + timedelta(minutes=30)) is False
-
-
-# unreported_failures() / mark_reported(): the dedup is the point
 
 
 def test_a_failure_is_reported_once_and_then_not_again(tmp_path):
@@ -98,7 +81,6 @@ def test_a_failure_is_reported_once_and_then_not_again(tmp_path):
 
 
 def test_a_failure_stays_pending_until_it_is_marked_reported(tmp_path):
-    """Asking is not delivering: if the push never goes out, the next tick must try again."""
     journal = _journal(tmp_path)
     journal.record("fed_rate", ok=False, error="SessionNotCreated", now=MORNING)
 
@@ -135,9 +117,6 @@ def test_a_collector_that_recovers_stops_being_reported(tmp_path):
     assert journal.unreported_failures(NEXT_DAY) == []
 
 
-# statuses()
-
-
 def test_statuses_carry_the_attempt_its_result_and_its_error(tmp_path):
     journal = _journal(tmp_path)
     journal.record("yield_curve", ok=True, error=None, now=MORNING)
@@ -156,9 +135,6 @@ def test_statuses_are_empty_before_anything_is_attempted(tmp_path):
     assert _journal(tmp_path).statuses() == []
 
 
-# persistence
-
-
 def test_state_survives_a_reopen(tmp_path):
     _journal(tmp_path).record("fed_rate", ok=True, error=None, now=MORNING)
 
@@ -166,7 +142,6 @@ def test_state_survives_a_reopen(tmp_path):
 
 
 def test_a_reported_failure_stays_reported_across_a_reopen(tmp_path):
-    """A redeploy must not re-push the failure you were already told about."""
     journal = _journal(tmp_path)
     journal.record("fed_rate", ok=False, error="boom", now=MORNING)
     journal.mark_reported("fed_rate", MORNING)
