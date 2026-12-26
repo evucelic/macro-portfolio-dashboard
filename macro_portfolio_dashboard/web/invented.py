@@ -255,7 +255,7 @@ def _headlines_file(last: date, now: datetime) -> None:
               "published_at": min(day.to_pydatetime().replace(tzinfo=timezone.utc) + timedelta(hours=8), now)} for day, title in _news(last)]
     db = headlines.connect()
     try:
-        headlines.store(db, "invented", items, now, "other", "global")
+        headlines.store(db, "made_up", items, now, "other", "global")
         db.commit()
     finally:
         db.close()

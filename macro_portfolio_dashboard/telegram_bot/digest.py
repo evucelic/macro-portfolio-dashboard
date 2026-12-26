@@ -78,12 +78,12 @@ def events(home: dict, today: date) -> list[Event]:
     chosen = buy.get("chosen") or {}
     if buy.get("basis") == "cash" and chosen.get("orders"):
         orders = ", ".join(f"{o['quantity']} {o['symbol']}" for o in chosen["orders"])
-        found.append(Event("cash", f"<b>Cash {_eur(buy['amount'])}</b>\nPlan {esc(orders)} · {_eur(chosen['spent'])}"
-                                   f" · fees €{chosen['fees']:.2f}", "home"))
+        found.append(Event("cash", f"<b>Cash {_eur(buy['amount'])}</b>\nPlan {esc(orders)} for {_eur(chosen['spent'])}"
+                                   f", fees €{chosen['fees']:.2f}", "home"))
     free = (home.get("tax") or {}).get("next_free")
     if free and 0 <= (date.fromisoformat(free["day"]) - today).days <= FREE_DAYS:
         found.append(Event(f"free:{free['day']}:{free['symbol']}",
-                           f"{esc(free['symbol'])} tax-free from {_day(free['day'])} · {_signed_eur(free['gain'])} gain", "portfolio"))
+                           f"{esc(free['symbol'])} tax-free from {_day(free['day'])}, {_signed_eur(free['gain'])} gain", "portfolio"))
     for goal in home.get("goals") or []:
         name = esc(goal["name"])
         if goal.get("p10_euros") is not None and goal.get("claimed") is not None:
@@ -92,7 +92,7 @@ def events(home: dict, today: date) -> list[Event]:
                 found.append(Event(f"short:{goal['name']}", f"{name} bad case {_eur(bad)} of {_eur(goal['amount'])}", "goals"))
         sell = goal.get("sell_day")
         if sell and 0 <= (date.fromisoformat(sell) - today).days <= SELL_DAYS and goal.get("to_sell"):
-            found.append(Event(f"sell:{goal['name']}:{sell}", f"{name} sale {_day(sell)} · {_eur(goal['to_sell'])} of shares", "goals"))
+            found.append(Event(f"sell:{goal['name']}:{sell}", f"{name} sale {_day(sell)}, {_eur(goal['to_sell'])} of shares", "goals"))
     return found
 
 
@@ -136,7 +136,7 @@ class Funds:
 
 
 def _by_fund(made: dict) -> str:
-    return " · ".join(f"{esc(symbol)} {_signed_eur(value)}" for symbol, value in made.items())
+    return ", ".join(f"{esc(symbol)} {_signed_eur(value)}" for symbol, value in made.items())
 
 
 def move_event(found: dict, day_eur: float, funds: Funds | None) -> Event:
@@ -200,10 +200,10 @@ def fed_odds(history: pd.DataFrame | None, today: date) -> list[str]:
                  if max(now[column], 0 if before is None else before[column]) >= MIN_ODDS]
         line = f"Fed {_day(now['day'])}: " + ", ".join(f"{name} {now[column]:.0%}" for name, column in shown)
         if before is not None:
-            line += " · week ago " + ", ".join(f"{before[column]:.0%}" for _, column in shown)
+            line += " (week ago " + ", ".join(f"{before[column]:.0%}" for _, column in shown) + ")"
         lines.append(line)
     if lines and (today - latest.date()).days > 1:
-        lines[-1] += f" · odds of {_day(latest.tz_localize(None))}"
+        lines[-1] += f", odds of {_day(latest.tz_localize(None))}"
     return lines
 
 
@@ -221,14 +221,14 @@ def daily(session: date, today: date, series: dict, odds: list[str], news: dict,
         return None
     blocks = [f"<b>{session:%a} {_day(session)}</b>" + (f"\n{_link(news['closing'])}" if news.get("closing") else "")]
     if table:
-        blocks.append(table + ("\n" + esc(" · ".join(notes)) if notes else ""))
+        blocks.append(table + ("\n" + esc(", ".join(notes)) if notes else ""))
     if odds:
         blocks.append("\n".join(odds))
     if stories:
-        blocks.append("\n".join(f"• {_link(story)} · {esc(story['source'])}" for story in stories))
+        blocks.append("\n".join(f"• {_link(story)} ({esc(story['source'])})" for story in stories))
     agenda, missing = dates
     if agenda:
-        blocks.append("Next: " + " · ".join(f"{esc(event)} {'today' if day == today else _day(day)}" for day, event in agenda))
+        blocks.append("Next: " + ", ".join(f"{esc(event)} {'today' if day == today else _day(day)}" for day, event in agenda))
     warnings = list(issues)
     if not stories and news.get("failed"):
         warnings.append("No headlines: " + ", ".join(dict.fromkeys(news["failed"])) + " failed")
@@ -265,7 +265,7 @@ def review(result: Readings, holdings: pd.Series | None, total: float | None, pe
     year = end.replace(month=1, day=1)
     if period == "week":
         start = spy.loc[end - pd.Timedelta(days=end.weekday()):].index[0]
-        title = f"<b>Week</b> · {_day(start)}–{_day(end)} {end:%Y}"
+        title = f"<b>Week</b> {_day(start)}–{_day(end)} {end:%Y}"
         labels, anchors = ("Week", "MTD", "YTD"), (start, end.replace(day=1), year)
     else:
         start = end.replace(day=1)
@@ -282,15 +282,15 @@ def review(result: Readings, holdings: pd.Series | None, total: float | None, pe
         rows.append((label, *["—" if base is None else _pct(closes.iloc[-1] / base - 1) for base in bases]))
         if closes.index[-1].normalize() < end:
             notes.append(f"{label} to {_day(closes.index[-1])}")
-    lines = [title + (f" · {_eur(total)}" if total is not None else "")]
+    lines = [title + (f", {_eur(total)}" if total is not None else "")]
     # the mix ends on the last day every fund traded, so its euros do too
     held = None if holdings is None else holdings.dropna().loc[:end]
     made, dollar = funds.change(start, end if held is None or held.empty else held.index[-1]) if funds else ({}, None)
     if made:
-        lines.append(f"<b>{_signed_eur(sum(made.values()))}</b> · {_by_fund(made)}")
+        lines.append(f"<b>{_signed_eur(sum(made.values()))}</b>: {_by_fund(made)}")
         if dollar is not None:
             lines.append(f"of which dollar {_signed_eur(dollar)}")
     lines.append(_table(rows))
     if notes:
-        lines.append(esc(" · ".join(notes)))
+        lines.append(esc(", ".join(notes)))
     return "\n".join(lines)
