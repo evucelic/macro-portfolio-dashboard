@@ -17,13 +17,6 @@ from macro_portfolio_dashboard.signals.base import SubSignal
 
 _BUCKET = f"{YIELD_CURVE_BUCKET_DAYS}D"
 
-_BLURBS = {
-    "deep_inversion": "deep persistent inversion, high recession risk",
-    "inverted": "restrictive late-cycle environment",
-    "flat": "neutral or transitional environment",
-    "steep": "supportive growth/liquidity regime",
-}
-
 
 def _classify(complete: pd.Series) -> str:
     """Oldest first, needs at least one."""
