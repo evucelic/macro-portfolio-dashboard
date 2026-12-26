@@ -1,3 +1,6 @@
+"""Croatian tax on selling everything today (Zakon o porezu na dohodak, NN 152/24): 12% on gains, first in first
+out per ISIN, nothing after two years, losses offset gains in the same year. Costs include the commission.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,7 +18,7 @@ class Lot:
     bought: date | None      # None when bought before the stored history
     quantity: float
     cost: float              # euros, commission included
-    local: float = 0.
+    local: float = 0.        # in the holding's currency
     value: float = 0.        # euros at today's price
 
     @property
@@ -51,6 +54,14 @@ def _rate_to_eur(currency: str, day, stored: str | None, eurusd: pd.Series | Non
 def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | None,
          eurusd: pd.Series | None = None, history_from: date | None = None) -> tuple[list[Lot], list[tuple[date, float]]]:
     """Shares without a matching trade become one undated lot."""
+    # trades stored before 2026-12-26 have no ISIN, use the ticker
+    isins = {row["symbol"]: row["isin"] for row in trades if row.get("isin")}
+    isins.update({symbol: row["isin"] for symbol, row in positions.items() if row.get("isin")})
+
+    def fund(symbol, row):
+        return row.get("isin") or isins.get(symbol, symbol)
+
+    currency = {fund(symbol, row): row["currency"] for symbol, row in positions.items()}
     open_lots: dict[str, list[Lot]] = {}
     realised = []
     for trade in sorted(trades, key=lambda t: (t["trade_date"], t["trade_id"])):
@@ -61,10 +72,13 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
             continue
         commission = float(trade["commission"])
         commission *= fx if trade.get("commission_currency", trade["currency"]) == trade["currency"] else 1.
-        queue = open_lots.setdefault(trade["symbol"], [])
+        key = fund(trade["symbol"], trade)
+        queue = open_lots.setdefault(key, [])
         if quantity > 0:
-            local = quantity * price + commission / fx
-            queue.append(Lot(trade["symbol"], day, quantity, local * fx, local))
+            cost = quantity * price * fx + commission
+            held_in = currency.get(key, trade["currency"])
+            rate = fx if held_in == trade["currency"] else _rate_to_eur(held_in, day, None, eurusd, eurusd_now) or fx
+            queue.append(Lot(trade["symbol"], day, quantity, cost, cost / rate))
             continue
         left, proceeds = -quantity, -quantity * price * fx - commission
         while left > 1e-9 and queue:
@@ -80,7 +94,7 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
     result = []
     for symbol, position in positions.items():
         held = float(position["quantity"])
-        queue = open_lots.get(symbol, [])
+        queue = open_lots.get(fund(symbol, position), [])
         known = sum(lot.quantity for lot in queue)
         # today's rate, IBKR's only when there is none
         fx_now = (_rate_to_eur(position["currency"], date.today(), None, None, eurusd_now)
@@ -93,6 +107,7 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
             queue = [Lot(symbol, None, held - known, local * fx_then, local), *queue]
         price = prices.get(symbol, float(position.get("mark_price") or 0))
         for lot in queue:
+            lot.symbol = symbol
             lot.value = lot.quantity * price * fx_now
             result.append(lot)
     return result, realised
