@@ -48,7 +48,7 @@ def test_cash_on_the_account_is_an_event_with_its_plan():
     found = digest.events(home(buy={"basis": "cash", "amount": 1043., "chosen": {
         "orders": [{"symbol": "VUAA", "quantity": 3}, {"symbol": "AVWS", "quantity": 1}], "spent": 1012., "fees": 3.03}}), TODAY)
     assert [(e.key, e.view) for e in found] == [("cash", "home")]
-    assert found[0].text == "<b>Cash €1,043</b>\nPlan 3 VUAA, 1 AVWS · €1,012 · fees €3.03"
+    assert found[0].text == "<b>Cash €1,043</b>\nPlan 3 VUAA, 1 AVWS for €1,012, fees €3.03"
 
 
 def test_the_usual_deposit_plan_alone_is_not_an_event():
@@ -90,7 +90,7 @@ def test_each_fund_is_measured_in_euros_with_the_dollars_part_apart():
 def test_a_lot_turning_tax_free_is_announced_a_week_ahead():
     soon = home(tax={"next_free": {"day": "2026-12-24", "symbol": "VUAA", "gain": 412.}})
     later = home(tax={"next_free": {"day": "2026-12-28", "symbol": "VUAA", "gain": 412.}})
-    assert [e.text for e in digest.events(soon, TODAY)] == ["VUAA tax-free from 24 Dec · +€412 gain"]
+    assert [e.text for e in digest.events(soon, TODAY)] == ["VUAA tax-free from 24 Dec, +€412 gain"]
     assert digest.events(later, TODAY) == []
 
 
@@ -100,7 +100,7 @@ def test_a_funded_goal_whose_bad_case_falls_short_and_a_near_sale_are_events():
     found = digest.events(home(goals=[goal]), TODAY)
     assert [(e.key, e.text, e.view) for e in found] == [
         ("short:Car", "Car bad case €8,500 of €10,000", "goals"),
-        ("sell:Car:2027-01-10", "Car sale 10 Jan · €6,000 of shares", "goals")]
+        ("sell:Car:2027-01-10", "Car sale 10 Jan, €6,000 of shares", "goals")]
 
 
 def closes(*values, end="2026-12-17"):
@@ -126,13 +126,13 @@ def test_the_daily_puts_the_close_then_markets_odds_stories_and_dates():
         "VIX      17.5  −0.9  −2.6",
         "EUR/USD 1.059 −1.0% −1.0%",
         "Brent    93.0 +1.1% +3.3%</pre>",
-        "no Nasdaq 100 · no Euro50 · Brent to 16 Dec · no Gold",
+        "no Nasdaq 100, no Euro50, Brent to 16 Dec, no Gold",
         "",
         "Fed 27 Jan: hold 15%, hike 85%",
         "",
-        "• ECB raises rates &amp; more · CNBC",
+        "• ECB raises rates &amp; more (CNBC)",
         "",
-        "Next: US jobs today · Fed minutes 30 Dec",
+        "Next: US jobs today, Fed minutes 30 Dec",
         "",
         "⚠️ IBKR token expires in 9 days",
         "⚠️ No dates: ECB failed"]
@@ -149,8 +149,8 @@ def test_fed_odds_compare_a_meeting_with_itself_a_week_before():
         odds("2026-12-16T21:00:00+00:00", "2027-01-27", "nearest", 0., .30, .70),
         odds("2026-12-17T21:00:00+00:00", "2027-01-27", "nearest", .01, .15, .84),
         odds("2026-12-17T21:00:00+00:00", "2027-06-09", "six_month", 0., .02, .98)])   # a new meeting: nothing to compare
-    assert digest.fed_odds(history, TODAY) == ["Fed 27 Jan: hold 15%, hike 84% · week ago 40%, 60%", "Fed 9 Jun: hike 98%"]
-    assert digest.fed_odds(history, date(2026, 12, 21))[-1] == "Fed 9 Jun: hike 98% · odds of 17 Dec"
+    assert digest.fed_odds(history, TODAY) == ["Fed 27 Jan: hold 15%, hike 84% (week ago 40%, 60%)", "Fed 9 Jun: hike 98%"]
+    assert digest.fed_odds(history, date(2026, 12, 21))[-1] == "Fed 9 Jun: hike 98%, odds of 17 Dec"
     assert digest.fed_odds(None, TODAY) == []
 
 
@@ -170,7 +170,7 @@ def test_the_week_review_measures_each_column_from_a_fixed_start():
     holdings = pd.Series(100., index=days)
     holdings[pd.Timestamp("2026-11-27")] = 102.
     text = _review("week", date(2026, 11, 29), holdings)
-    assert text.startswith("<b>Week</b> · 23 Nov–27 Nov 2026 · €24,310")
+    assert text.startswith("<b>Week</b> 23 Nov–27 Nov 2026, €24,310")
     assert "Current mix  +2.0%      —      —" in text   # holdings start mid-November: no month or year base
     assert "S&amp;P 500     +10.0% +16.1% +30.6%" in text   # from Fri 20 Nov, 30 Oct and 31 Dec closes
 
@@ -183,10 +183,10 @@ def test_the_month_review_stops_at_the_month_end():
 
 def test_the_week_review_opens_with_what_each_fund_made():
     lines = _review("week", date(2026, 11, 29), held=funds()).split("\n")
-    assert lines[1:3] == ["<b>+€35</b> · VUAA +€40 · VWCG −€5", "of which dollar +€52"]
+    assert lines[1:3] == ["<b>+€35</b>: VUAA +€40, VWCG −€5", "of which dollar +€52"]
 
 
 def test_the_euros_of_a_review_stop_on_the_same_day_as_its_percentages():
     mix = pd.Series([1300., 1310., 1330.], index=pd.to_datetime(["2026-11-20", "2026-11-23", "2026-11-26"]))
     lines = _review("week", date(2026, 11, 29), mix, funds()).split("\n")
-    assert lines[1] == "<b>+€15</b> · VUAA +€10 · VWCG +€5"   # closes of the 23rd; the funds' 27th is after the mix's last day
+    assert lines[1] == "<b>+€15</b>: VUAA +€10, VWCG +€5"   # closes of the 23rd; the funds' 27th is after the mix's last day

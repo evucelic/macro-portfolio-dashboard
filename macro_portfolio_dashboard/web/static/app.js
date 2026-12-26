@@ -78,7 +78,7 @@
     try { return await api(path); } catch (error) {
       if (error instanceof Expired) throw error;
       const cached = sessionStorage.getItem("bs." + path);
-      toast(error.message + (cached ? " · showing the last copy" : ""));
+      toast(error.message + (cached ? ", showing the last copy" : ""));
       if (cached) return JSON.parse(cached);
       throw error;
     }
@@ -320,7 +320,7 @@
   function drawHome(root, o) {
     const last = localStorage.getItem(LAST_VISIT);
     const p = o.portfolio;
-    $("asof").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + (p && p.priced ? ` · prices ${day(p.priced, false)}` : "");
+    $("asof").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + (p && p.priced ? `, prices from ${day(p.priced, false)}` : "");
     let html = "";
     if (p) {
       html += `<section class="sec hero"><div class="row"><div class="value">${eur(p.total)}</div><div class="day num">${p.day_eur != null ? `${col(p.day_eur, eurS(p.day_eur))} ${col(p.day, pct(p.day, 2))}` : ""}</div></div>
@@ -330,7 +330,7 @@
     if (o.buy) {
       const c = o.buy.chosen;
       html += sec(o.buy.basis === "cash" ? "Buy" : "Next buy", `${eur(o.buy.amount)} ${o.buy.basis === "cash" ? "cash" : "usual deposit"}`, `${buyRows(o.buy)}
-        <div class="row dim" style="margin-top:6px"><span></span><span>${c ? `fees ${eur(c.fees, 2)} · ${eur(c.left)} left` : "less than one share"}</span></div>
+        <div class="row dim" style="margin-top:6px"><span></span><span>${c ? `fees ${eur(c.fees, 2)}, ${eur(c.left)} left` : "less than one share"}</span></div>
         <form class="inline" id="buy-form"><label style="flex:1"><input id="buy-amount" aria-label="Other amount in euros" type="number" inputmode="decimal" min="1" step="1" placeholder="${Math.round(o.buy.amount)}"></label><button class="btn quiet">Plan</button></form>`);
     }
     const tape = o.tape || [];
@@ -344,11 +344,11 @@
     }
     const t = o.tax;
     if (t) html += sec("Tax", "", `<div class="kv" data-go="portfolio"><span>If sold today</span><span>${eur(t.if_sold_today)}</span>
-      <span>Next tax-free</span><span>${t.next_free ? `${day(t.next_free.day)} · ${esc(t.next_free.symbol)} ${eur(t.next_free.gain)}` : "all free"}</span>
+      <span>Next tax-free</span><span>${t.next_free ? `${day(t.next_free.day)}, ${esc(t.next_free.symbol)} ${eur(t.next_free.gain)}` : "all free"}</span>
       <span>Realised ${new Date().getFullYear()}</span><span>${eur(t.realised_this_year)}</span></div>`);
     if ((o.moves || []).length) {
       html += sec("Unusual days", "your funds", o.moves.slice(0, 4).map((m) => `<div class="dayrow"><span class="when"><b>${esc(m.name)}</b>${day(m.t, false)}</span>
-        <span><span class="${dir(m.r)}" style="font-weight:600">${pct(m.r, 2)}</span> <span class="dim">${numS(m.z, 1)}σ</span>${m.headlines.map(hline).join("") || '<span class="dim" style="display:block">no headline on file</span>'}</span></div>`).join(""));
+        <span><span class="${dir(m.r)}" style="font-weight:600">${pct(m.r, 2)}</span> <span class="dim">${numS(m.z, 1)}σ</span>${m.headlines.map(hline).join("") || '<span class="dim" style="display:block">no news found</span>'}</span></div>`).join(""));
     }
     const news = o.news || [];
     if (news.length) html += sec("Headlines", "", `<ul class="list">${news.map((n) => `<li>${last && n.published > last ? '<span class="new" aria-label="new"></span>' : ""}${link(n.title, n.url)}<div class="meta">${src(n.source)}, ${ago(n.published)} ago</div></li>`).join("")}</ul>`);
@@ -371,7 +371,7 @@
       const c = r.chosen;
       sheet(`Buy for ${eur(amount)}`, c ? `<table class="t"><thead><tr><th>Fund</th><th class="num">Shares</th><th class="num">Price</th><th class="num">Cost</th></tr></thead><tbody>
         ${c.orders.map((o) => `<tr><td>${esc(o.symbol)}</td><td class="num">${o.quantity}</td><td class="num">${num(o.price)} ${esc(o.currency)}</td><td class="num">${eur(o.total, 2)}</td></tr>`).join("")}</tbody></table>
-        <div class="kv"><span>Fees</span><span>${eur(c.fees, 2)} · ${pctU(c.fee_share, 2)}</span><span>Left over</span><span>${eur(c.left, 2)}</span><span>Largest gap to target after</span><span>${fmt(c.off_mix * 100, 1)} pp</span></div>`
+        <div class="kv"><span>Fees</span><span>${eur(c.fees, 2)} (${pctU(c.fee_share, 2)})</span><span>Left over</span><span>${eur(c.left, 2)}</span><span>Largest gap to target after</span><span>${fmt(c.off_mix * 100, 1)} pp</span></div>`
         : '<p class="empty">Less than one share.</p>');
     } catch (e) { if (!(e instanceof Expired)) toast(e.message); }
   }
@@ -398,7 +398,7 @@
       const hi = Math.max(...m.fx.map((f) => Math.abs(f.cells[k] || 0))) || 1;
       html += sec("Euro", HORIZONS.find((h) => h[0] === k)[1], `${m.fx.map((f) => rankRow({ id: f.id, name: f.name, v: f.cells[k], hi, right: num(f.last, f.last >= 100 ? 1 : 4) })).join("")}`);
     }
-    if ((m.news || []).length) html += sec("Headlines", "3 days", `<ul class="list">${m.news.map((n) => `<li>${link(n.title, n.url)}<div class="meta">${src(n.source)}, ${ago(n.published)} ago${n.region && n.region !== "global" ? " · " + esc(n.region) : ""}</div></li>`).join("")}</ul>`);
+    if ((m.news || []).length) html += sec("Headlines", "3 days", `<ul class="list">${m.news.map((n) => `<li>${link(n.title, n.url)}<div class="meta">${src(n.source)}, ${ago(n.published)} ago${n.region && n.region !== "global" ? ", " + esc(n.region) : ""}</div></li>`).join("")}</ul>`);
     root.innerHTML = html;
 
     readings.forEach((r) => { const box = $("open-" + r.id); if (box) openReading(box, r, m.fed); });
@@ -434,15 +434,15 @@
         <span class="num ${dir(i.growth)}">${i.growth == null ? "—" : pct(i.growth, 0)}</span><span class="rev ${dir(i.revision)}">${i.revision == null ? "—" : pct(i.revision, 1)}</span></button>
         ${open ? companies(i) : ""}`; }).join("");
     const key = inds.some((i) => i.coverage != null && i.coverage < .6) ? '<p class="note">○ under 60% of companies with estimates</p>' : "";
-    return sec("Earnings estimates", `${e.stale ? "stale · " : ""}${e.asof ? day(e.asof) : ""}`, head + rows + key);
+    return sec("Earnings estimates", `${e.stale ? "stale, " : ""}${e.asof ? day(e.asof) : ""}`, head + rows + key);
   }
 
   function companies(i) {
     const list = i.companies || [];
-    const meta = `${i.covered != null ? `${num(i.covered, 0)} of ${num(i.sampled, 0)} companies with estimates` : ""}${i.growth_0y != null ? ` · this year ${pct(i.growth_0y, 0)}` : ""}`;
+    const meta = [i.covered != null && `${num(i.covered, 0)} of ${num(i.sampled, 0)} companies with estimates`, i.growth_0y != null && `this year ${pct(i.growth_0y, 0)}`].filter(Boolean).join(", ");
     if (!list.length) return `<div class="opened"><p class="dim">${meta || "No company detail in this refresh."}</p></div>`;
     return `<div class="opened"><table class="t"><thead><tr><th>Company</th><th class="num">+1y</th><th class="num" title="analysts raising / cutting in 30 days">30d ↑/↓</th><th class="num">90d rev</th></tr></thead><tbody>
-      ${list.map((c) => `<tr><td>${esc(c.name)}<span class="sub">${esc(c.symbol)}${c.weight != null ? " · " + pctU(c.weight, 0) : ""}${c.analysts != null ? ` · ${num(c.analysts, 0)} an.` : ""}</span></td>
+      ${list.map((c) => `<tr><td>${esc(c.name)}<span class="sub">${esc(c.symbol)}${c.weight != null ? ", " + pctU(c.weight, 0) : ""}${c.analysts != null ? `, ${num(c.analysts, 0)} an.` : ""}</span></td>
         <td class="num ${dir(c.growth)}">${c.growth == null ? "—" : pct(c.growth, 0)}</td><td class="num">${c.up == null ? "—" : `${num(c.up, 0)}/${num(c.down || 0, 0)}`}</td>
         <td class="num ${dir(c.revision)}">${c.revision == null ? "—" : pct(c.revision, 1)}</td></tr>`).join("")}</tbody></table>${meta ? `<p class="note">${meta}</p>` : ""}</div>`;
   }
@@ -458,7 +458,7 @@
   function bigDays(row, days) {
     const picked = (row.strip || []).filter(([t, , z]) => Math.abs(z || 0) >= 1.5 || (days[t] || []).length)
       .sort((a, b) => Math.abs(b[2] || 0) - Math.abs(a[2] || 0)).slice(0, 4).sort((a, b) => (a[0] < b[0] ? 1 : -1));
-    return picked.map(([t, r]) => `<div class="dayrow"><span class="when"><b>${day(t, false)}</b>${col(r, pct(r, 1))}</span><span>${(days[t] || []).slice(0, 2).map(hline).join("") || '<span class="dim">no headline on file</span>'}</span></div>`).join("");
+    return picked.map(([t, r]) => `<div class="dayrow"><span class="when"><b>${day(t, false)}</b>${col(r, pct(r, 1))}</span><span>${(days[t] || []).slice(0, 2).map(hline).join("") || '<span class="dim">no news found</span>'}</span></div>`).join("");
   }
 
   function returnsBlock(m) {
@@ -499,7 +499,7 @@
       ${funds.length ? sec("Funds", "", funds.map((f) => `<button class="fund" data-fund="${esc(f.symbol)}" aria-expanded="${!!state.open["f:" + f.symbol]}" style="grid-template-columns:minmax(0,1fr) 110px 92px"><span><b>${esc(f.symbol)}</b> <span class="dim">${pctU(f.weight, 0)}</span><span class="dim" style="display:block;line-height:1.2">${esc(f.name)}</span></span>
           <span title="1 year in ${esc(f.currency)}">${spark(f.spark, { w: 110, h: 32 })}<span class="dim" style="display:block;text-align:right">${pct(f.local_1y, 0)} ${esc(f.currency)}</span></span>
           <span class="act">${eur(f.value)}<span class="dim">${col(f.gain, eurS(f.gain))}${f.currency !== "EUR" ? `<span style="display:block">FX ${col(f.fx_gain, eurS(f.fx_gain))}</span>` : ""}</span></span></button>${state.open["f:" + f.symbol] ? `<div class="opened"><div class="chart" data-chartid="h:${esc(f.symbol)}"></div></div>` : ""}`).join("")) : ""}
-      ${comps.length ? sec("Same trades, other funds", "", (() => { const hi = Math.max(...comps.map((c) => Math.abs(c.vs_you))) || 1;
+      ${comps.length ? sec("If you'd bought other funds", "", (() => { const hi = Math.max(...comps.map((c) => Math.abs(c.vs_you))) || 1;
           const all = state.open["o:comps"], shown = all ? comps : comps.filter((c, i) => i < 6 || colorOf(c.name));
           return shown.map((c) => { const k = colorOf(c.name), w = Math.abs(c.vs_you) / hi * 50;
             return `<button class="rank" data-comp="${esc(c.name)}" aria-pressed="${!!k}" style="grid-template-columns:minmax(0,1fr) minmax(0,.8fr) 70px"><span class="nm">${k ? `<i class="swatch" style="background:var(--${k})"></i>` : ""}${esc(c.name)}</span>
@@ -546,7 +546,7 @@
     const pending = (p.allocation || []).filter((r) => r.symbol !== "CASH" && r.target && !r.value);
     return sec("Mix", '<button class="link" id="edit-target">Edit target</button>', rows.map((r) => `<div class="fund"><b>${r.symbol === "CASH" ? "Cash" : esc(r.symbol)}</b>
       <div class="track"><span class="${r.symbol === "CASH" ? "cash" : ""}" style="width:${(Math.min(1, r.weight) * 100).toFixed(1)}%"></span>${r.target != null ? `<i style="left:${(Math.min(1, r.target) * 100).toFixed(1)}%"></i>` : ""}</div>
-      <div class="act">${pctU(r.weight)}<span class="dim">${r.target != null ? `target ${pctU(r.target)} · ${off(r)}` : ""}</span></div></div>`).join("") +
+      <div class="act">${pctU(r.weight)}<span class="dim">${r.target != null ? `target ${pctU(r.target)} (${off(r)})` : ""}</span></div></div>`).join("") +
       (pending.length ? `<p class="note">Not held yet: ${pending.map((r) => esc(r.symbol)).join(", ")}</p>` : ""));
   }
 
@@ -556,7 +556,7 @@
     const monthly = p.rebalance.monthly_deposit;
     return sec("Over target", monthly ? `${eur(monthly)} a month in` : "", `<table class="t">
       <thead><tr><th>Sell</th><th class="num">Costs now</th><th class="num" title="the relative fall that would pay for selling now">Break-even</th><th class="num" title="share of past windows it trailed the rest by more than break-even">Past odds</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td>${r.shares} ${esc(r.symbol)}<span class="sub">${eur(r.proceeds)} · ${pp(r.weight - r.target, 1)}</span></td>
+      ${rows.map((r) => `<tr><td>${r.shares} ${esc(r.symbol)}<span class="sub">${eur(r.proceeds)} (${pp(r.weight - r.target, 1)})</span></td>
         <td class="num">${eur(r.cost)}<span class="sub">${r.free_day ? "tax-free " + day(r.free_day) : r.tax > .005 ? "tax " + eur(r.tax) : "no tax"}</span></td>
         <td class="num">${r.break_even != null ? pctU(r.break_even, 2) : "—"}<span class="sub">${r.deposit_months != null ? "deposits " + Math.max(1, Math.round(r.deposit_months)) + " mo" : ""}</span></td>
         <td class="num">${r.odds ? pctU(r.odds.share_worse) : "—"}<span class="sub">${r.odds ? "n≈" + r.odds.independent : ""}</span></td></tr>`).join("")}</tbody></table>`);
@@ -590,8 +590,8 @@
     const open = state.open["o:trades"];
     const judged = trades.filter((t) => t.vs_month != null && t.month_done);
     const avg = judged.length ? judged.reduce((a, t) => a + t.vs_month, 0) / judged.length : null;
-    return sec("Trades", `paid ${avg == null ? "—" : pct(avg, 2)} vs month mean`, `<button class="opener" data-opener="trades" aria-expanded="${!!open}">All trades<span class="dim">${trades.length}</span></button>
-      ${open ? `<table class="t"><thead><tr><th>Day</th><th>Fund</th><th class="num">Shares</th><th class="num">€</th><th class="num" title="price paid against that month's mean close; * month still open">vs month</th></tr></thead><tbody>
+    return sec("Trades", `paid ${avg == null ? "—" : pct(avg, 2)} vs month average`, `<button class="opener" data-opener="trades" aria-expanded="${!!open}">All trades<span class="dim">${trades.length}</span></button>
+      ${open ? `<table class="t"><thead><tr><th>Day</th><th>Fund</th><th class="num">Shares</th><th class="num">€</th><th class="num" title="price paid against that month's average close; * month still open">vs month</th></tr></thead><tbody>
       ${trades.slice(0, 60).map((t) => `<tr><td>${day(t.day)}</td><td>${esc(t.symbol)}</td><td class="num">${num(t.shares, 0)}</td><td class="num">${eur(t.euros)}</td>
         <td class="num">${t.vs_month == null ? "—" : pct(t.vs_month, 2) + (t.month_done ? "" : "*")}</td></tr>`).join("")}</tbody></table>` : ""}`);
   }
@@ -629,9 +629,9 @@
     const claimed = goals.reduce((a, x) => a + (x.claimed || 0), 0);
     const total = Math.max(g.available || 0, claimed, 1), free = Math.max(0, (g.available || 0) - claimed);
     root.innerHTML = `
-      ${g.available != null && goals.length ? sec("Claims", `${eur(g.available)} after tax`, `<div class="claims">${goals.map((x) => `<span style="width:${((x.claimed || 0) / total * 100).toFixed(2)}%">${(x.claimed || 0) / total > .14 ? esc(x.name) : ""}</span>`).join("")}<span class="free" style="width:${(free / total * 100).toFixed(2)}%"></span></div>
+      ${g.available != null && goals.length ? sec("Set aside", `${eur(g.available)} after tax`, `<div class="claims">${goals.map((x) => `<span style="width:${((x.claimed || 0) / total * 100).toFixed(2)}%">${(x.claimed || 0) / total > .14 ? esc(x.name) : ""}</span>`).join("")}<span class="free" style="width:${(free / total * 100).toFixed(2)}%"></span></div>
         <div class="kv">${goals.map((x) => `<span>${esc(x.name)} <span class="dim">${x.sell_day ? day(x.sell_day) : "no sell day"}</span></span><span>${eur(x.claimed || 0)}</span>`).join("")}<span>Free</span><span>${eur(free)}</span></div>
-        <p class="note">Earliest sale first · cash ${eur(g.cash)}</p>`) : ""}
+        <p class="note">Earliest sale first. Cash ${eur(g.cash)}</p>`) : ""}
       ${goals.map((x, i) => goalBlock(x, i)).join("") || sec("Goals", "", '<p class="empty">No goals yet.</p>')}
       <p style="margin-top:18px"><button class="btn quiet wide" id="add-goal">Add a goal</button></p>
       ${sec("Raise cash", "", `<form id="sell-form" class="form">
@@ -648,7 +648,7 @@
   function goalBlock(x, i) {
     const r = x.risk, invested = x.to_sell > 1, b = badShare({ ...x, p10_euros: (r || {}).p10_euros });
     let body = `${goalTrack({ ...x, p10_euros: (r || {}).p10_euros })}
-      <div class="row dim" style="margin:6px 0 4px"><span>${pctU(x.funded)} funded${b != null ? `, bad case <span class="${b < 1 ? "down" : ""}">${pctU(b)}</span>` : ""}${x.hard ? " · hard" : ""}</span><span>${x.end ? day(x.start, false) + " – " + day(x.end) : "open-ended"}</span></div>`;
+      <div class="row dim" style="margin:6px 0 4px"><span>${pctU(x.funded)} funded${b != null ? `, bad case <span class="${b < 1 ? "down" : ""}">${pctU(b)}</span>` : ""}${x.hard ? ", hard" : ""}</span><span>${x.end ? day(x.start, false) + " – " + day(x.end) : "open-ended"}</span></div>`;
     if (x.sell_day && !invested) body += `<div class="kv"><span>From cash</span><span>${eur(x.from_cash)}</span></div>`;
     else if (x.sell_day) {
       if (r && r.insufficient) body += `<p class="note">${r.days} days of prices: too few for ${r.sessions}-session windows.</p>`;
@@ -658,7 +658,7 @@
     }
     if (x.cheaper_later) body += `<div class="kv"><span>Tax saved selling ${day(x.cheaper_later.day)}</span><span>${eur(x.cheaper_later.saving)}</span></div>`;
     body += `<p style="margin-top:10px"><button class="btn quiet" data-edit="${i}">Edit</button></p>`;
-    return sec(`${esc(x.name)} <span class="dim" style="font-weight:400">${eur(x.amount)}</span>`, x.sell_day ? `sell ${day(x.sell_day)} · ${inTime(x.sell_day)}` : "no sell day", body);
+    return sec(`${esc(x.name)} <span class="dim" style="font-weight:400">${eur(x.amount)}</span>`, x.sell_day ? `sell ${day(x.sell_day)} (${inTime(x.sell_day)})` : "no sell day", body);
   }
 
   // a goal's outlook: the range of past outcomes from today to the sell day, p10 to p90, in euros
@@ -712,12 +712,12 @@
       out.innerHTML = `<table class="t" style="margin-top:12px"><thead><tr><th></th><th class="num">Tax</th><th class="num">Fees</th><th class="num">You get</th></tr></thead><tbody>
           ${row("Cheapest", r.cheapest)}${r.keep_mix ? row("Keeps the mix", r.keep_mix) : ""}</tbody></table>
         ${r.saving > .5 ? `<div class="kv"><span>Cheapest saves</span><span>${eur(r.saving, 2)}</span><span>Mix off by</span><span>${eur(r.shifted)} for ≈${Math.round(r.rebuild_days / 30)} mo</span><span>Break-even</span><span>${pctU(r.break_even, 2)}</span></div>` : ""}
-        ${best ? `<div class="kv"><span>Selling ${day(best.day)} saves</span><span>${eur(best.saving, 2)}</span><span>Break-even fall</span><span>${pctU(best.break_even, 2)}</span>${best.odds ? `<span>Past windows worse</span><span>${pctU(best.odds.share_worse)}</span>` : ""}</div>` : ""}`;
+        ${best ? `<div class="kv"><span>Selling ${day(best.day)} saves</span><span>${eur(best.saving, 2)}</span><span>Break-even drop</span><span>${pctU(best.break_even, 2)}</span>${best.odds ? `<span>Waiting would have cost more</span><span>${pctU(best.odds.share_worse)} of the time</span>` : ""}</div>` : ""}`;
     } catch (e) { if (!(e instanceof Expired)) out.innerHTML = `<p class="issue">${esc(e.message)}</p>`; }
   }
 
   // boot
-  if (demo) document.querySelector(".top").insertAdjacentHTML("beforebegin", '<p class="demo">Demo: the prices, news and account are all invented. <a href="https://github.com/evucelic/macro-portfolio-dashboard">Source</a></p>');
+  if (demo) document.querySelector(".top").insertAdjacentHTML("beforebegin", '<p class="demo">Demo with made-up data. <a href="https://github.com/evucelic/macro-portfolio-dashboard">Source</a></p>');
   else if (!initData) { gate("<p>Open this from the bot's Dashboard button in Telegram.</p>"); return; }
   const startView = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("view");
   show(VIEWS[startView] ? startView : "home");

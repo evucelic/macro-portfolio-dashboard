@@ -66,7 +66,7 @@ def test_cash_is_announced_with_a_sound_once_until_it_is_spent(bot):
     api.payload = {"portfolio": {"total": 17050.}, "buy": CASH}
     jobs.send_digests(at(21, 13))
     jobs.send_digests(at(21, 14))
-    assert sent == [("<b>Cash €350</b>\nPlan 2 VUAA · €335 · fees €2.90", False)]
+    assert sent == [("<b>Cash €350</b>\nPlan 2 VUAA for €335, fees €2.90", False)]
     api.payload = {"portfolio": None}   # one unreadable account must not make it news again
     jobs.send_digests(at(21, 15))
     api.payload = {"portfolio": {"total": 17050.}, "buy": CASH}

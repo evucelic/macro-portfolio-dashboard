@@ -31,10 +31,10 @@ Gold        3,647 +0.8% −0.8%
 Fed 27 Jan: hold 15%, hike 85%
 Fed 9 Jun: hike 98%
 
-• Price Increases Kept Pressure on U.S. Consumers in November · NYT
-• U.S. and China Extend Trade Truce to July · NYT
+• Price Increases Kept Pressure on U.S. Consumers in November (NYT)
+• U.S. and China Extend Trade Truce to July (NYT)
 
-Next: Fed minutes 30 Dec · ECB 4 Feb
+Next: Fed minutes 30 Dec, ECB 4 Feb
 ```
 
 Python, pandas, SQLite and plain JavaScript.
