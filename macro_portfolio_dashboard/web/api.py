@@ -739,6 +739,8 @@ class Api:
         if mix is not None and len(mix) > 6:
             p["day"] = float(mix.iloc[-1] / mix.iloc[-2] - 1)
             p["day_eur"] = float(mix.iloc[-1] - mix.iloc[-2])
+            sized = moves.zscores(mix)
+            p["day_z"] = float(sized["z"].iloc[-1]) if len(sized) else None
             week_base = mix[mix.index.to_period("W") < mix.index[-1].to_period("W")]
             p["week"] = float(mix.iloc[-1] / week_base.iloc[-1] - 1) if len(week_base) else None
             p["priced"] = mix.index[-1].strftime("%Y-%m-%d")

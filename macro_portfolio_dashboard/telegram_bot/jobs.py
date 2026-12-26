@@ -1,6 +1,6 @@
 """What the bot does for the dashboard, which runs in its own container: keep the caches it reads warm,
 collect headlines, give it the key to check launches with, put it on the chat's menu button, and send the
-daily close and the reviews, each with a button to the tab it concerns.
+morning message, the alerts and the reviews, each with a button to the tab it concerns.
 
 Off unless DASHBOARD_URL is set.
 """
@@ -13,8 +13,11 @@ import os
 import threading
 from zoneinfo import ZoneInfo
 
+import pandas as pd
+
 from macro_portfolio_dashboard import config
-from macro_portfolio_dashboard.collectors import headlines
+from macro_portfolio_dashboard.collectors import agenda, headlines, stories
+from macro_portfolio_dashboard.portfolio import account as acct
 from macro_portfolio_dashboard.schedule import market_hours
 from macro_portfolio_dashboard.signals import readings
 from macro_portfolio_dashboard.telegram_bot import digest, transport
@@ -28,6 +31,7 @@ DIGEST_EVERY = 5 * 60
 
 _stop = threading.Event()
 _api: web_api.Api | None = None
+_alerts_checked: str | None = None   # local hour of the last look at the account
 
 
 def url() -> str:
@@ -63,42 +67,85 @@ def _save_state(state: dict) -> None:
     os.replace(temp, DIGEST_FILE)
 
 
-def _trading(home: dict, today) -> bool:
-    priced = (home.get("portfolio") or {}).get("priced")
-    return priced == today.isoformat() or market_hours.is_session_day(today)
+def _funds(account) -> digest.Funds | None:
+    if account is None or not account.positions:
+        return None
+    return digest.Funds(acct.euro_closes(account), {s: float(h["quantity"]) for s, h in account.holdings.items()},
+                        frozenset(s for s, h in account.holdings.items() if h.get("currency") == "USD"), account.eurusd_history)
+
+
+def _market_series(store) -> dict:
+    """{row label: closes}, downloaded now: the cached ones can predate the US close."""
+    watch.refresh(store, symbols=[symbol for _, symbol, _ in digest.MARKETS if symbol], ttl=0)
+    return {label: watch.load(store, symbol)[0] if symbol else watch.fx(store, "USD") for label, symbol, _ in digest.MARKETS}
+
+
+def _fed_history() -> pd.DataFrame | None:
+    try:
+        return pd.read_csv(config.FEDWATCH_HISTORY_CSV)
+    except (OSError, ValueError):
+        return None
+
+
+def _daily(local: datetime) -> str | None:
+    """The message about yesterday's US session, with the news since the message before it."""
+    today, session = local.date(), local.date() - timedelta(days=1)
+    before = market_hours.previous_session(session)
+    since = datetime.combine(before + timedelta(days=1), digest.DAILY_FROM, local.tzinfo)
+    closed = market_hours.session_close(session)
+    return digest.daily(session, today, _market_series(_api._store()), digest.fed_odds(_fed_history(), today),
+                        stories.read(since, closed, local), agenda.upcoming(today), _api.home({}).get("issues") or [])
+
+
+def _send_alerts(state: dict, today) -> None:
+    """What is new on the account since the last look, in one message."""
+    home = _api.home({})
+    if home.get("portfolio") is None:   # an unreadable account must not count as every condition having ended
+        return
+    found = digest.events(home, today)
+    announced = set(state.get("events") or [])
+    new = [event for event in found if event.key not in announced]
+    moved = digest.move(home, state.get("move") or {}, today)
+    if moved:
+        new.insert(0, digest.move_event(moved, home["portfolio"]["day_eur"], _funds(_api.account())))
+    if new and not transport.send("\n\n".join(event.text for event in new), open_button(new[0].view)):
+        return
+    keys = sorted(event.key for event in found)
+    if moved or keys != state.get("events"):
+        state.update(events=keys, **({"move": moved} if moved else {}))
+        _save_state(state)
 
 
 def send_digests(now: datetime | None = None) -> None:
-    """The close once per trading day, the reviews when due; state is kept only for what was delivered."""
+    """Whatever is due; state is kept only for what was delivered."""
+    global _alerts_checked
     if _api is None:
         return
     local = (now or datetime.now(timezone.utc)).astimezone(local_zone())
-    today = local.date()
+    today, hour = local.date(), local.strftime("%Y-%m-%dT%H")
     state = _load_state()
-    want_close = digest.close_due(local, state.get("close"))
+    want_daily = digest.daily_due(local, state.get("daily"))
+    want_alerts = local.hour in digest.ALERT_HOURS and _alerts_checked != hour
     periods = digest.reviews_due(local, state.get("reviews") or {})
-    if not want_close and not periods:
+    if not (want_daily or want_alerts or periods):
         return
     _api.forget()
-    home = _api.home({})
-    result = readings.compute_signal(allow_refresh=False)
-    if want_close and not _trading(home, today):
-        state["close"] = today.isoformat()
-        _save_state(state)
-    elif want_close:
-        found = digest.events(home, today)
-        announced = set(state.get("events") or [])
-        new = [event for event in found if event.key not in announced]
-        text = digest.close(home, result, new, today)
-        if transport.send(text, open_button(new[0].view if new else "home"), silent=not new):
-            state.update(close=today.isoformat(), events=sorted(event.key for event in found))
+    if want_daily:
+        text = _daily(local) if market_hours.is_session_day(today - timedelta(days=1)) else ""
+        if text == "" or text and transport.send(text, open_button("markets"), silent=True):
+            state["daily"] = today.isoformat()
             _save_state(state)
+    if want_alerts:
+        _send_alerts(state, today)
+        _alerts_checked = hour
     for period in periods:
         account = _api.account()
-        holdings = _api._mix_closes(account) if account is not None and account.positions else None
+        funds = _funds(account)
+        holdings = _api._mix_closes(account) if funds else None
         cutoff = today if period == "week" else today - timedelta(days=1)
-        text = digest.review(result, holdings, (home.get("portfolio") or {}).get("total"), period, cutoff)
-        if text is None or transport.send(text, open_button("markets" if holdings is None else "portfolio")):
+        text = digest.review(readings.compute_signal(allow_refresh=False), holdings,
+                             (_api.home({}).get("portfolio") or {}).get("total"), period, cutoff, funds)
+        if text is None or transport.send(text, open_button("portfolio" if funds else "markets")):
             state["reviews"] = {**(state.get("reviews") or {}), period: today.isoformat()}
             _save_state(state)
 

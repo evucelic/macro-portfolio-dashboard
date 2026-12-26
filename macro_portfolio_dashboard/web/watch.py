@@ -106,8 +106,8 @@ def _fetch(symbol: str) -> tuple[pd.Series, dict]:
                     "name": meta.get("longName") or meta.get("shortName")}
 
 
-def refresh(store, now: datetime | None = None, symbols: list[str] | None = None, fetch=_fetch) -> list[str]:
-    """Fetch what is older than TTL_SEC; returns the symbols that failed. Bot side only."""
+def refresh(store, now: datetime | None = None, symbols: list[str] | None = None, fetch=_fetch, ttl: float = TTL_SEC) -> list[str]:
+    """Fetch what is older than `ttl` seconds; returns the symbols that failed. Bot side only."""
     now = now or datetime.now(timezone.utc)
     failed = []
     currencies = set()
@@ -115,7 +115,7 @@ def refresh(store, now: datetime | None = None, symbols: list[str] | None = None
         cached = store.quote(key(symbol))
         if cached and cached.get("currency"):
             currencies.add(cached["currency"])
-        if cached and 0 <= (now - pd.Timestamp(cached["retrieved_at"])).total_seconds() < TTL_SEC:
+        if cached and 0 <= (now - pd.Timestamp(cached["retrieved_at"])).total_seconds() < ttl:
             continue
         try:
             closes, meta = fetch(symbol)

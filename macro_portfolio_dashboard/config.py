@@ -113,7 +113,6 @@ CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # calendar-day tolerance for weekends/holid
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
 TICK_INTERVAL_SEC = 3600  # 1h between ticks in --loop mode
 DAILY_REPORT_HOUR_CT = 20  # 8pm Central: forced macro refresh and the session's checklist log line
-PUSH_CONFIRM_SEC = 2 * 3600  # a crossing must hold this long before it is pushed
 
 # Resource and fetch budgets (overridable on small deployments)
 LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))

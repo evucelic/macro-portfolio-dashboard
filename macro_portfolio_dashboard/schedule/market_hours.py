@@ -38,6 +38,16 @@ def is_session_day(day: date) -> bool:
     return not _NYSE.schedule(start_date=day, end_date=day).empty
 
 
+def session_close(day: date) -> datetime:
+    """When the NYSE closes on a session day, early closes included."""
+    return _NYSE.schedule(start_date=day, end_date=day)["market_close"].iloc[0].to_pydatetime()
+
+
+def previous_session(day: date) -> date:
+    """The last NYSE session before `day`."""
+    return _NYSE.schedule(start_date=day - timedelta(days=10), end_date=day - timedelta(days=1)).index[-1].date()
+
+
 def market_session(now: datetime | None = None) -> str:
     """Classify the NYSE session for `now` (any tz; defaults to real time)."""
     now = now_et(now)
