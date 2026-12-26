@@ -99,7 +99,7 @@ def ladder(queue: list[tax.Lot], day: date, history_from: date | None, limit: in
 
 
 def fee_model(currencies: dict, eurusd: float | None, overrides: dict | None = None):
-    """fee(symbol, euros sold) in euros: IBKR's commission, plus the conversion of dollar proceeds to euros."""
+    """fee(symbol, euros sold) in euros: the order's fee, plus the conversion of dollar proceeds to euros."""
     overrides = overrides or {}
     fx_minimum, fx_rate = overrides.get("FX") or plan.DEFAULT_FX
 
@@ -107,8 +107,7 @@ def fee_model(currencies: dict, eurusd: float | None, overrides: dict | None = N
         if value <= 0:
             return 0.
         currency = currencies.get(symbol, plan.REPORT_CURRENCY)
-        minimum, rate = overrides.get(symbol) or plan.DEFAULT_FEES.get(currency, plan.DEFAULT_FEES[plan.REPORT_CURRENCY])
-        charged = max(plan.to_euros(minimum, currency, eurusd) or minimum, rate * value)
+        charged = plan.order_fee(symbol, currency, value, eurusd, overrides)
         if currency != plan.REPORT_CURRENCY:
             charged += max(fx_minimum, fx_rate * value)
         return charged

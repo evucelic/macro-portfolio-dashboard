@@ -81,6 +81,19 @@ def test_large_cash_spreads_across_the_mix():
     assert len(chosen["orders"]) == 3 and chosen["off_mix"] < .01
 
 
+@pytest.mark.parametrize("currency, value, fee", [
+    ("EUR", 400, 1.25 + .03),
+    ("EUR", 10000, 5 + .03),
+    ("USD", 400, (1.70 + .08) / EURUSD),
+])
+def test_an_order_pays_the_commission_and_the_fees_passed_on(currency, value, fee):
+    assert plan.order_fee("X", currency, value, EURUSD) == pytest.approx(fee)
+
+
+def test_a_fee_set_by_the_owner_is_the_whole_fee():
+    assert plan.order_fee("X", "EUR", 400, EURUSD, {"X": (3., .0005)}) == 3
+
+
 def test_dearer_fees_mean_fewer_orders():
     cheap = plan.purchase_plan(3000, {}, PRICES, EURUSD, MIX)["chosen"]
     dear = plan.purchase_plan(3000, {}, PRICES, EURUSD, MIX, {s: (10., .0005) for s in MIX})["chosen"]

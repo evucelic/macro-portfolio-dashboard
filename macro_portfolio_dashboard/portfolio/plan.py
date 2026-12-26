@@ -16,12 +16,9 @@ from macro_portfolio_dashboard.portfolio import instruments
 REPORT_CURRENCY = "EUR"
 MIN_MONTH_CLOSES = 10   # fewer sessions than this is not a month's average
 MIN_NOISE_MONTHS = 6    # months of history needed to say how far a random day sits from the average
-# Interactive Brokers' published commissions for European stocks and ETFs, read from
-# interactivebrokers.ie on 2026-11-14: (minimum per order in the listing currency, share of the
-# order value). Tiered orders also pay the exchange's and clearer's own fees, which are not here.
-IBKR = {"tiered": {"EUR": (1.25, .0005), "USD": (1.70, .0005)},
-        "fixed": {"EUR": (3.00, .0005), "USD": (4.00, .0005)}}
-DEFAULT_FEES = IBKR["tiered"]
+# Interactive Brokers' tiered price of one order, in the listing currency: (minimum, share of the order value) as
+# published on 2026-11-14, then the clearing and regulatory fees it passes on: Xetra in euros, London in dollars.
+DEFAULT_FEES = {"EUR": (1.25, .0005, .03), "USD": (1.70, .0005, .08)}
 DEFAULT_FX = (0., .0003)   # its automatic conversion: 0.03% on the rate, no minimum (euros, share)
 MAX_FEE_SHARE = .005    # an option costing more than this share of the money spent is not recommended
 
@@ -33,6 +30,14 @@ def to_euros(amount: float, currency: str, eurusd: float | None) -> float | None
     if currency == "USD" and eurusd:
         return float(amount) / eurusd
     return None
+
+
+def order_fee(symbol: str, currency: str, value: float, eurusd: float | None, overrides: dict | None = None) -> float:
+    """What an order worth `value` euros costs, in euros. An override is the whole fee: (minimum, share of the value)."""
+    override = (overrides or {}).get(symbol)
+    minimum, rate, passed_on = (*override, 0.) if override else DEFAULT_FEES.get(currency, DEFAULT_FEES[REPORT_CURRENCY])
+    minimum, passed_on = (to_euros(amount, currency, eurusd) or amount for amount in (minimum, passed_on))
+    return max(minimum, rate * value) + passed_on
 
 
 def prices(quotes, positions: dict | None = None) -> dict:
@@ -94,7 +99,7 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
     money lasts. The pick is the group closest to the mix whose fees stay within `max_fee_share`, else
     the cheapest. None when a price or rate is missing.
     """
-    fees, fx = fees or {}, fx or DEFAULT_FX
+    fx = fx or DEFAULT_FX
     cash = {REPORT_CURRENCY: float(cash)} if isinstance(cash, (int, float)) else {c: float(a) for c, a in cash.items()}
     securities = {s: w for s, w in targets.items() if s != instruments.CASH}
     symbols = list(dict.fromkeys([*securities, *holdings]))
@@ -122,16 +127,12 @@ def purchase_plan(cash, holdings: dict, price: dict, eurusd: float | None, targe
         total = sum(values.values())
         return max(abs(values[s] / total - mix[s]) for s in symbols) if total else None
 
-    def commission(symbol, quantity):
-        minimum, rate = fees.get(symbol) or DEFAULT_FEES.get(currency[symbol], DEFAULT_FEES[REPORT_CURRENCY])
-        value = quantity * euro_price[symbol]
-        return max(to_euros(minimum, currency[symbol], eurusd), rate * value)
-
     def costs(quantity):
         """Orders with their commissions, and the conversion fee for money not already in each currency."""
         orders, needed = [], {}
         for symbol, count in quantity.items():
-            value, charged = count * euro_price[symbol], commission(symbol, count)
+            value = count * euro_price[symbol]
+            charged = order_fee(symbol, currency[symbol], value, eurusd, fees)
             orders.append({"symbol": symbol, "quantity": count, "price": price[symbol], "price_eur": euro_price[symbol],
                            "currency": currency[symbol], "value": value, "commission": charged})
             needed[currency[symbol]] = needed.get(currency[symbol], 0.) + value + charged
