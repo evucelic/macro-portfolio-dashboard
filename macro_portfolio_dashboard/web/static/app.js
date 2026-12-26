@@ -11,7 +11,7 @@
   function theme() {
     const dark = tg && tg.colorScheme ? tg.colorScheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     document.documentElement.dataset.theme = dark ? "dark" : "light";
-    if (initData) try { tg.setHeaderColor(css("--ground")); tg.setBackgroundColor(css("--ground")); tg.setBottomBarColor(css("--ground")); } catch (e) { /* old client */ }
+    if (initData) try { tg.setHeaderColor(css("--page")); tg.setBackgroundColor(css("--page")); tg.setBottomBarColor(css("--ground")); } catch (e) { /* old client */ }
   }
   theme();
   if (initData) {
