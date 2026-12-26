@@ -146,6 +146,12 @@ def test_a_purchase_in_a_running_month_is_listed_but_not_judged():
     assert card["rows"][0]["diff"] is not None and card["summary"] is None
 
 
+def test_a_purchase_on_another_listing_is_not_judged_against_this_ones_prices():
+    card = plan.scorecard([buy("2026-08-05", "VUAA", 10, 99)], {"VUAA": closes()}, {"VUAA": "USD"})
+
+    assert card["rows"][0]["diff"] is None and card["summary"] is None
+
+
 def test_sales_are_not_entries():
     card = plan.scorecard([buy("2026-08-05", "VWCG", -10, 120)], {"VWCG": closes()})
 

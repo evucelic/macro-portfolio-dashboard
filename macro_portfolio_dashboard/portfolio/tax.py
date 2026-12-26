@@ -1,9 +1,9 @@
 """Croatian tax on selling everything today.
 
 Zakon o porezu na dohodak (NN 152/24): 12% on capital gains, fund units included (čl. 70 st. 4);
-first in, first out (čl. 70 st. 5); nothing due on a lot sold more than two years after purchase
-(čl. 67 st. 8); losses offset gains within the calendar year. Costs include the commission, in euros
-at IBKR's rate on the trade date. Sale fees are left out.
+first in, first out (čl. 70 st. 5) across every listing of a fund, so by ISIN; nothing due on a lot
+sold more than two years after purchase (čl. 67 st. 8); losses offset gains within the calendar year.
+Costs include the commission, in euros at IBKR's rate on the trade date. Sale fees are left out.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ class Lot:
     bought: date | None      # None: bought before the stored history began
     quantity: float
     cost: float              # euros, commission included
-    local: float = 0.        # the same cost in the listing's currency, to split IBKR's cost basis
+    local: float = 0.        # the same cost in the holding's currency, to split IBKR's cost basis
     value: float = 0.        # euros at today's price
 
     @property
@@ -62,6 +62,14 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
 
     Shares the stored trades do not explain become one undated lot, costed at IBKR's basis less the dated lots.
     """
+    # Trades stored before 2026-12-26 have no ISIN until a statement repeats them; their ticker stands in for it.
+    isins = {row["symbol"]: row["isin"] for row in trades if row.get("isin")}
+    isins.update({symbol: row["isin"] for symbol, row in positions.items() if row.get("isin")})
+
+    def fund(symbol, row):
+        return row.get("isin") or isins.get(symbol, symbol)
+
+    currency = {fund(symbol, row): row["currency"] for symbol, row in positions.items()}
     open_lots: dict[str, list[Lot]] = {}
     realised = []
     for trade in sorted(trades, key=lambda t: (t["trade_date"], t["trade_id"])):
@@ -72,10 +80,13 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
             continue
         commission = float(trade["commission"])
         commission *= fx if trade.get("commission_currency", trade["currency"]) == trade["currency"] else 1.
-        queue = open_lots.setdefault(trade["symbol"], [])
+        key = fund(trade["symbol"], trade)
+        queue = open_lots.setdefault(key, [])
         if quantity > 0:
-            local = quantity * price + commission / fx
-            queue.append(Lot(trade["symbol"], day, quantity, local * fx, local))
+            cost = quantity * price * fx + commission
+            held_in = currency.get(key, trade["currency"])
+            rate = fx if held_in == trade["currency"] else _rate_to_eur(held_in, day, None, eurusd, eurusd_now) or fx
+            queue.append(Lot(trade["symbol"], day, quantity, cost, cost / rate))
             continue
         left, proceeds = -quantity, -quantity * price * fx - commission
         while left > 1e-9 and queue:
@@ -91,7 +102,7 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
     result = []
     for symbol, position in positions.items():
         held = float(position["quantity"])
-        queue = open_lots.get(symbol, [])
+        queue = open_lots.get(fund(symbol, position), [])
         known = sum(lot.quantity for lot in queue)
         # today's rate, like every other euro figure; IBKR's statement rate only when there is none
         fx_now = (_rate_to_eur(position["currency"], date.today(), None, None, eurusd_now)
@@ -104,6 +115,7 @@ def lots(trades: list[dict], positions: dict, prices: dict, eurusd_now: float | 
             queue = [Lot(symbol, None, held - known, local * fx_then, local), *queue]
         price = prices.get(symbol, float(position.get("mark_price") or 0))
         for lot in queue:
+            lot.symbol = symbol
             lot.value = lot.quantity * price * fx_now
             result.append(lot)
     return result, realised

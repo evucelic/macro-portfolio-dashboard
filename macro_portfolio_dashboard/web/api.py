@@ -563,7 +563,7 @@ class Api:
         return sorted(result, key=lambda r: -r["end"])
 
     def _trades(self, account) -> list[dict]:
-        card = plan.scorecard(account.trades, account.closes)
+        card = plan.scorecard(account.trades, account.closes, {s: p["currency"] for s, p in account.positions.items()})
         by_key = {(r["date"], r["symbol"], r["quantity"], r["price"]): r for r in card["rows"]}
         rows = []
         for t in account.trades:

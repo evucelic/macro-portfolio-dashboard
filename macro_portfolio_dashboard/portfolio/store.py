@@ -5,6 +5,7 @@ Positions and cash are replaced by each statement; trades, daily values and depo
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 import json
@@ -23,6 +24,24 @@ def number(value, *, positive=True):
         raise ValueError('Use a positive finite number.')
     if result.as_tuple().exponent < -12:
         raise ValueError('Use at most 12 decimal places.')
+    return result
+
+
+def _one_per_fund(positions, stored: dict) -> list:
+    """Listings of one fund as one holding, which is how tax and the mix see it. It goes by the listing already
+    stored, else the largest, with the others' amounts in that listing's currency at the statement's rates."""
+    funds = {}
+    for position in positions:
+        if position.quantity:
+            funds.setdefault(position.isin or position.symbol, []).append(position)
+    result = []
+    for listings in funds.values():
+        lead = max(listings, key=lambda p: (stored.get(p.symbol) == p.currency, p.value * p.fx_rate))
+        if len(listings) > 1:
+            lead = replace(lead, quantity=sum(p.quantity for p in listings),
+                           value=sum(p.value * p.fx_rate for p in listings) / lead.fx_rate,
+                           cost=sum(p.cost * p.fx_rate for p in listings) / lead.fx_rate)
+        result.append(lead)
     return result
 
 
@@ -60,14 +79,19 @@ class PortfolioStore:
         stored = self.account().get('statement_to')
         if stored and statement.to_date < date.fromisoformat(stored):
             raise ValueError(f'Statement through {statement.to_date} is older than the stored {stored}')
+        currencies = {symbol: row['currency'] for symbol, row in self.positions().items()}
+        positions = _one_per_fund(statement.positions, currencies)
         with self.connection() as db:
+            for p in positions:
+                if currencies.get(p.symbol, p.currency) != p.currency:  # the cached prices are the other listing's
+                    db.execute('DELETE FROM quotes WHERE symbol IN (?,?)', (p.symbol, p.symbol + ':daily'))
             db.execute('DELETE FROM positions')
             db.executemany('INSERT INTO positions VALUES (?,?)', [(p.symbol, json.dumps({
                 'symbol': p.symbol, 'name': p.description, 'currency': p.currency, 'exchange': p.exchange,
                 'isin': p.isin, 'quantity': str(p.quantity), 'mark_price': str(p.mark_price),
                 'value': str(p.value), 'cost': str(p.cost), 'report_date': p.report_date.isoformat(),
                 'fx_rate': str(p.fx_rate),
-            })) for p in statement.positions if p.quantity])
+            })) for p in positions])
             db.execute('DELETE FROM cash')
             db.executemany('INSERT INTO cash VALUES (?,?)', [(c, str(a)) for c, a in statement.cash.items()])
             self._add_history(db, statement)
@@ -91,6 +115,7 @@ class PortfolioStore:
             'trade_id': t.trade_id, 'symbol': t.symbol, 'currency': t.currency, 'exchange': t.exchange,
             'trade_date': t.trade_date.isoformat(), 'quantity': str(t.quantity), 'price': str(t.price),
             'commission': str(t.commission), 'commission_currency': t.commission_currency, 'fx_rate': str(t.fx_rate),
+            'isin': t.isin,
         })) for t in statement.trades if t.trade_id])
         db.executemany('INSERT OR REPLACE INTO nav VALUES (?,?,?)', [(d.isoformat(), str(c), str(t)) for d, c, t in statement.nav])
         # Deposits are replaced within the statement's period, where it is complete.

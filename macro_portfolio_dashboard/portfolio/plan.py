@@ -190,10 +190,11 @@ def month_noise(closes: pd.Series) -> float | None:
     return float(relative.std())
 
 
-def scorecard(trades, closes: dict) -> dict:
+def scorecard(trades, closes: dict, currencies: dict | None = None) -> dict:
     """Each purchase against its month's average close, and the range chance alone would give.
 
-    Sales are left out; a purchase in an unfinished month is listed but not summarised.
+    Sales are left out; a purchase in an unfinished month is listed but not summarised. `currencies` are those of
+    `closes`: a purchase in another currency was on another listing and has no average here.
     """
     rows = []
     paid = fees = Decimal(0)
@@ -209,7 +210,8 @@ def scorecard(trades, closes: dict) -> dict:
         row = {"date": item["trade_date"], "symbol": item["symbol"], "quantity": float(quantity),
                "price": float(item["price"]), "currency": item["currency"], "average": None, "diff": None,
                "complete": False, "fee_share": float(commission / cost) if commission is not None and cost else None}
-        series = closes.get(item["symbol"])
+        same_listing = (currencies or {}).get(item["symbol"], item["currency"]) == item["currency"]
+        series = closes.get(item["symbol"]) if same_listing else None
         if series is not None and not series.empty:
             month = pd.Timestamp(item["trade_date"]).to_period("M")
             within = series[series.index.to_period("M") == month]

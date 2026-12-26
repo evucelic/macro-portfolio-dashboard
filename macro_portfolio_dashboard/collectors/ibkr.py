@@ -77,6 +77,7 @@ class Trade:
     commission: Decimal    # what IBKR charged, positive, in commission_currency
     commission_currency: str
     fx_rate: Decimal = Decimal(1)  # base currency per unit of the trade currency on the trade date
+    isin: str = ""
 
 
 @dataclass(frozen=True)
@@ -167,7 +168,7 @@ def parse(payload: bytes) -> Statement:
             quantity=_number(item.get("quantity")), price=_number(item.get("tradePrice")),
             commission=abs(_number(item.get("ibCommission"))),
             commission_currency=item.get("ibCommissionCurrency") or item.get("currency", ""),
-            fx_rate=_number(item.get("fxRateToBase") or "1"),
+            fx_rate=_number(item.get("fxRateToBase") or "1"), isin=item.get("isin", ""),
         ))
     cash, summary = {}, None
     for item in node.iterfind("./CashReport/CashReportCurrency"):

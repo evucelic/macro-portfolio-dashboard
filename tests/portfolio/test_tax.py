@@ -1,6 +1,7 @@
 """Croatian tax on a full sale today: 12% of the net gain on lots held two years or less, first in first out."""
 from datetime import date
 
+import pandas as pd
 import pytest
 
 from macro_portfolio_dashboard.portfolio import tax
@@ -79,3 +80,36 @@ def test_a_sale_this_year_counts_toward_the_years_net_gain():
 
     assert realised == [(date(2026, 6, 1), pytest.approx(100))]
     assert tax.cash_out(lots, realised, TODAY, None)["tax"] == pytest.approx(12.)
+
+
+FUND = "IE00BFMXXD54"
+
+
+def test_selling_one_listing_uses_up_the_funds_oldest_lot_on_any_listing():
+    london = trade("2024-03-01", 10, 100, symbol="VUAA", currency="USD", fx="0.9") | {"isin": FUND}
+    xetra = [trade("2026-03-02", 10, 120, symbol="VUAG") | {"isin": FUND}, trade("2026-06-01", -5, 125, symbol="VUAG") | {"isin": FUND}]
+    held = position(15, 2300, symbol="VUAA", currency="USD")
+    held["VUAA"]["isin"] = FUND
+
+    lots, realised = tax.lots([london, *xetra], held, {"VUAA": 140.}, 1.25)
+
+    assert realised == []  # the shares sold are the 2024 ones, tax-free by June 2026
+    assert [(lot.symbol, lot.bought, lot.quantity) for lot in lots] == [("VUAA", date(2024, 3, 1), 5), ("VUAA", date(2026, 3, 2), 10)]
+
+
+def test_a_lot_bought_in_euros_is_also_costed_in_the_holdings_dollars_at_that_days_rate():
+    rates = pd.Series([1.20, 1.10], index=pd.to_datetime(["2026-03-02", "2026-11-18"]))
+
+    lots, _ = tax.lots([trade("2026-03-02", 10, 120, symbol="VUAA")], position(10, 1440, symbol="VUAA", currency="USD"),
+                       {"VUAA": 140.}, 1.10, rates)
+
+    assert (lots[0].cost, lots[0].local) == (pytest.approx(1200), pytest.approx(1440))
+
+
+def test_trades_stored_without_an_isin_still_match_by_ticker():
+    held = position(10, 500)
+    held["VWCG"]["isin"] = "IE00BK5BQX27"
+
+    lots, _ = tax.lots([trade("2026-03-02", 10, 50)], held, {"VWCG": 60.}, 1.1)
+
+    assert [(lot.bought, lot.quantity) for lot in lots] == [(date(2026, 3, 2), 10)]

@@ -48,6 +48,7 @@ def test_a_statement_gives_holdings_cash_trades_and_daily_values():
     assert statement.cash == {"EUR": Decimal("1650.10"), "USD": Decimal("67.75")}
     first = statement.trades[0]
     assert (first.symbol, first.trade_date, first.quantity, first.commission) == ("VUAA", date(2025, 11, 24), Decimal(10), Decimal("1.70"))
+    assert first.isin == vuaa.isin == "IE00BFMXXD54"
     assert statement.nav[-1][0] == date(2026, 11, 17)
     assert sum(amount for _, amount in statement.deposits) == Decimal(7600)
 
