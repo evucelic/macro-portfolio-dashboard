@@ -3,16 +3,13 @@ name: Build and deploy
 on:
   push:
     branches: [main]
-  # Weekly rebuild without the layer cache, so Chromium and the base image get security updates
-  # even in weeks with no code change.
+  # weekly rebuild without the cache, for Chromium and base image updates
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch: {}
 
-# Nothing by default; each job asks for only what it needs.
 permissions: {}
 
-# Actions are pinned to commit SHAs, so a moved tag cannot swap in new code.
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -33,7 +30,7 @@ jobs:
       - name: Run tests
         run: pytest -v
 
-  # The dashboard over invented data, as plain files on GitHub Pages.
+  # the demo on GitHub Pages
   demo:
     needs: test
     runs-on: ubuntu-latest
@@ -101,7 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      # Plain ssh, so no third-party action holds the server key; the host key must match AWS_KNOWN_HOSTS.
+      # plain ssh, so no third-party action gets the server key
       - name: Deploy
         env:
           SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
@@ -112,7 +109,6 @@ jobs:
           umask 077 && mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # The server's apphost-ssh resets the checkout to this commit, pulls its image, checks
-          # health and rolls back on failure (evucelic/server).
+          # the server pulls this commit's image and rolls back if it isn't healthy
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes "$SSH_USER@$HOST" \
             "deploy macro-portfolio-dashboard $GITHUB_SHA"

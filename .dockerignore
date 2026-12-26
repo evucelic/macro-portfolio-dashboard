@@ -1,4 +1,4 @@
-# the image holds the package and its pinned dependencies, nothing else
+# the image only needs the package and requirements.txt
 *
 !macro_portfolio_dashboard/
 !requirements.txt

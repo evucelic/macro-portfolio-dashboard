@@ -1,25 +1,22 @@
 services:
   bot:
     build: .
-    image: ghcr.io/evucelic/macro-portfolio-dashboard:${IMAGE_TAG:-latest}   # apphost pins the deployed commit
+    image: ghcr.io/evucelic/macro-portfolio-dashboard:${IMAGE_TAG:-latest}   # set to the deployed commit
     container_name: macro-portfolio-dashboard-bot
     env_file: .env
     environment:
       - LIVE_CACHE_TTL_SEC=${LIVE_CACHE_TTL_SEC:-300}
     volumes:
-      - ./data:/app/data   # persists the CSV caches, the refresh journal and the log across redeploys
-    # Catch a leak before it degrades the host, without firing on legitimate work: the bot
-    # holds pandas and then drives a headless Chrome over the CME pages.
+      - ./data:/app/data   # kept across deploys
+    # enough for pandas and Chrome together
     mem_limit: ${BOT_MEMORY_LIMIT:-1g}
     cpus: ${BOT_CPUS:-0.75}
     pids_limit: 512
-    # tini as PID 1: a crashed Chrome tab orphans its helper processes onto PID 1, and python
-    # never reaps them - the zombies filled pids_limit and Chrome stopped starting at all
-    # ("session not created: Chrome instance exited") until the container was restarted.
+    # cleans up after crashed Chrome processes, they used to fill pids_limit until Chrome couldn't start
     init: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # The hourly tick always logs, so a log untouched for two hours means the loop is stuck.
+    # the loop logs every hour, so two hours without a line means it's stuck
     healthcheck:
       test: [CMD-SHELL, "test -n \"$$(find data/macro-portfolio-dashboard.log -mmin -130)\""]
       interval: 60s
@@ -33,9 +30,8 @@ services:
         max-file: "3"
     restart: unless-stopped
 
-  # The dashboard faces the internet through Caddy, so it gets nothing it does not need: no .env (no bot
-  # token, IBKR token or keys; only the launch-check key the bot derives), no internet route, no root
-  # filesystem writes, no capabilities. It reads what the bot stores in ./data.
+  # The dashboard is public through Caddy, so it gets no .env, no internet access and a read-only filesystem.
+  # It reads what the bot stores in ./data.
   web:
     image: ghcr.io/evucelic/macro-portfolio-dashboard:${IMAGE_TAG:-latest}
     container_name: macro-portfolio-dashboard-web
@@ -71,4 +67,4 @@ services:
 networks:
   dashboard:
     name: macro-portfolio-dashboard-net
-    internal: true   # no route out; Caddy joins it to reach the dashboard
+    internal: true   # no internet access, Caddy joins it

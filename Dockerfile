@@ -1,6 +1,6 @@
 FROM python:3.11-slim
 
-# Unbuffered stdout so `docker compose logs` shows output in real time, not just on exit/flush.
+# logs show up right away
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     OPENBLAS_NUM_THREADS=1 \
@@ -9,7 +9,7 @@ ENV PYTHONUNBUFFERED=1 \
     NUMEXPR_NUM_THREADS=1 \
     XDG_CACHE_HOME=/tmp/xdg-cache
 
-# chromium/chromium-driver: the Selenium scrapers (macro_portfolio_dashboard/collectors/chrome.py) need a real browser.
+# Selenium needs a browser
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium chromium-driver \
     && rm -rf /var/lib/apt/lists/* \
@@ -22,7 +22,6 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY . .
 
-# Unprivileged, so code that compromises the browser does not run as root. The host's ./data
-# must be owned by uid 1000.
+# not root, because of the browser; ./data has to belong to uid 1000
 USER bot
 CMD ["python", "-m", "macro_portfolio_dashboard"]
