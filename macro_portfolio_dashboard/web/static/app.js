@@ -383,7 +383,7 @@
   function drawMarkets(root, m) {
     let html = "";
     const readings = m.readings || [];
-    if (readings.length) html += sec("Readings", "", readings.map((r) => readingRow(r, state.open["r:" + r.id])).join(""));
+    if (readings.length) html += sec("Indicators", "", readings.map((r) => readingRow(r, state.open["r:" + r.id])).join(""));
     html += earningsBlock(m.earnings);
     if (m.story && !m.story.missing) {
       const range = state.ranges.story || "3M";
