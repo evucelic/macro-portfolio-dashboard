@@ -1,10 +1,10 @@
 """Shared pytest fixtures."""
 
+from dataclasses import replace
+
 import pytest
 
 from macro_portfolio_dashboard.signals.base import SubSignal
-from dataclasses import replace
-
 from macro_portfolio_dashboard.signals.readings import assess
 
 
@@ -19,8 +19,7 @@ def no_broker(monkeypatch):
 @pytest.fixture(autouse=True)
 def checklist_log_path(monkeypatch, tmp_path):
     """The checklist log is append-only real data: no test may write to the one in data/."""
-    from macro_portfolio_dashboard.analysis import checklist_log
-
+    from macro_portfolio_dashboard.signals import checklist_log
     from macro_portfolio_dashboard.telegram_bot import app
 
     path = tmp_path / "checklistlog.jsonl"

@@ -17,8 +17,8 @@ import sys
 import pandas as pd
 
 from macro_portfolio_dashboard import config
-from macro_portfolio_dashboard.broker.flex import Position, Statement, Trade
 from macro_portfolio_dashboard.collectors import headlines
+from macro_portfolio_dashboard.collectors.ibkr import Position, Statement, Trade
 from macro_portfolio_dashboard.portfolio import goals, instruments, quotes
 from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 from macro_portfolio_dashboard.web import account, api as web_api, invented, server

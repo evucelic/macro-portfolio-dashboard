@@ -14,9 +14,8 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from macro_portfolio_dashboard.analysis import moves
 from macro_portfolio_dashboard.portfolio import account as acct, goals as goal_rules, instruments, performance, plan, sellplan, tax
-from macro_portfolio_dashboard.web import watch
+from macro_portfolio_dashboard.web import moves, watch
 
 log = logging.getLogger(__name__)
 

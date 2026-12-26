@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from macro_portfolio_dashboard.config import MARKET_DIP_THRESHOLD, VIX_SOFT, VIX_STRONG
 from macro_portfolio_dashboard.signals.readings import Readings, usable
-from macro_portfolio_dashboard.telegram_bot.render import esc
+from macro_portfolio_dashboard.telegram_bot.transport import esc
 
 _WATCHED = ("vix", "market_dip")
 

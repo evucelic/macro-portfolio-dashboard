@@ -15,15 +15,14 @@ class Instrument:
     yahoo: str
     exchange: str          # pandas_market_calendars name, e.g. LSE, XETR, XNYS
     currency: str
-    us_hours: bool = False  # most of the holdings trade in New York, so quotes are tightest while it is open
     name: str = ""
 
 
 # Before the first IBKR statement: the listings confirmed by the owner on 2026-11-14.
 DEFAULTS = (
-    Instrument('VUAA', 'VUAA.L', 'LSE', 'USD', True, 'Vanguard S&P 500 (Acc)'),
-    Instrument('VWCG', 'VWCG.DE', 'XETR', 'EUR', False, 'Vanguard FTSE Developed Europe (Acc)'),
-    Instrument('AVWS', 'AVWS.DE', 'XETR', 'EUR', True, 'Avantis Global Small Cap Value (Acc)'),
+    Instrument('VUAA', 'VUAA.L', 'LSE', 'USD', 'Vanguard S&P 500 (Acc)'),
+    Instrument('VWCG', 'VWCG.DE', 'XETR', 'EUR', 'Vanguard FTSE Developed Europe (Acc)'),
+    Instrument('AVWS', 'AVWS.DE', 'XETR', 'EUR', 'Avantis Global Small Cap Value (Acc)'),
 )
 _KNOWN = {i.symbol: i for i in DEFAULTS}
 
@@ -49,7 +48,7 @@ def from_listing(symbol: str, exchange: str, currency: str, name: str = '') -> I
     if known and known.currency == currency:
         return known
     calendar, suffix, _ = EXCHANGES.get(exchange.upper(), ('', '', exchange))
-    return Instrument(symbol, symbol.replace(' ', '-') + suffix, calendar, currency, False, name)
+    return Instrument(symbol, symbol.replace(' ', '-') + suffix, calendar, currency, name)
 
 
 def all() -> tuple[Instrument, ...]:  # noqa: A001 - reads as instruments.all()

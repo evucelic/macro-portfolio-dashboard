@@ -11,7 +11,7 @@ from datetime import date, datetime, time
 import pandas as pd
 
 from macro_portfolio_dashboard.signals.readings import Readings, usable
-from macro_portfolio_dashboard.telegram_bot.render import esc, minus
+from macro_portfolio_dashboard.telegram_bot.transport import esc, minus
 
 CLOSE_AT = time(22, 30)       # local: after the NYSE close, so every held fund has its day's price
 REVIEW_HOUR = 20

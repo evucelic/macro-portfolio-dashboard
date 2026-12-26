@@ -1,12 +1,15 @@
-"""Tests for logs.py: the handlers it installs, where they write, and the level they honour."""
+"""Logging: the handlers it installs, where they write, the level they honour, and the credentials that never reach them."""
 
 import logging
 import sys
 import threading
+from datetime import datetime, timezone
 
 import pytest
 
 from macro_portfolio_dashboard import logs
+from macro_portfolio_dashboard.logs import public_env, redact, redact_strings
+from macro_portfolio_dashboard.schedule.journal import RefreshJournal
 
 
 @pytest.fixture(autouse=True)
@@ -109,3 +112,48 @@ def test_log_lines_tracebacks_and_uncaught_thread_errors_are_redacted(tmp_path, 
     text = path.read_text()
     assert "send failed" in text and "Uncaught exception in thread poller" in text
     assert token not in text and text.count("[redacted]") >= 3
+
+
+TOKEN = "123456789:AAFakeTelegramTokenForTestsOnly_abcdefg"
+FLEX = "987654321098765432109876"
+FRED = "abcdef0123456789abcdef0123456789"
+NOW = datetime(2026, 11, 17, 12, tzinfo=timezone.utc)
+
+
+def _secrets(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("IBKR_FLEX_TOKEN", FLEX)
+    monkeypatch.setenv("FRED_API_KEY", FRED)
+
+
+def test_tokens_are_redacted_as_written_and_as_encoded_in_a_url(monkeypatch):
+    _secrets(monkeypatch)
+    assert FLEX not in redact(f"HTTPError: 500 for url: https://host/FlexWebService/SendRequest?t={FLEX}&q=1&v=3")
+    assert redact(f"https://api.telegram.org/bot{TOKEN}/sendMessage") == "https://api.telegram.org/bot[redacted]/sendMessage"
+    assert redact(TOKEN.replace(":", "%3A")) == "[redacted]"
+    assert FRED not in redact(f"Max retries exceeded with url: /fred/series/observations?series_id=BAA10Y&api_key={FRED}")
+    monkeypatch.setenv("IBKR_FLEX_TOKEN", "")
+    assert redact("nothing set") == "nothing set"  # an empty variable blanks nothing
+
+
+def test_every_string_in_an_outgoing_payload_is_redacted(monkeypatch):
+    _secrets(monkeypatch)
+    payload = {"text": f"⚠️ failed: ?t={FLEX}", "media": {"caption": TOKEN},
+               "reply_markup": {"inline_keyboard": [[{"text": FLEX}]]}, "chat_id": 42}
+    clean = redact_strings(payload)
+    assert FLEX not in str(clean) and TOKEN not in str(clean) and clean["chat_id"] == 42
+    assert payload["text"].endswith(FLEX)  # the caller's payload is left as it was
+
+
+def test_journal_errors_are_stored_redacted(monkeypatch, tmp_path):
+    _secrets(monkeypatch)
+    path = tmp_path / "journal.json"
+    RefreshJournal(path).record("ibkr", ok=False, error=f"HTTPError for ?t={FLEX}", now=NOW)
+    assert FLEX not in path.read_text()
+    assert RefreshJournal(path).statuses()[0].error == "HTTPError for ?t=[redacted]"
+
+
+def test_the_browser_gets_no_credentials(monkeypatch):
+    _secrets(monkeypatch)
+    env = public_env()
+    assert not {"TELEGRAM_BOT_TOKEN", "IBKR_FLEX_TOKEN", "FRED_API_KEY"} & env.keys() and "PATH" in env

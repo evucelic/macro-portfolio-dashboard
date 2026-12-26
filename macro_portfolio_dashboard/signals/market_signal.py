@@ -5,13 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from macro_portfolio_dashboard.analysis.context import share_at_or_below
 from macro_portfolio_dashboard.collectors.entry import get_entry_history
 from macro_portfolio_dashboard.config import (
     INDEX_TICKERS, OPTIONAL_INDEX_TICKERS, MARKET_DIP_THRESHOLD, MARKET_DRAWDOWN_SESSIONS,
     MARKET_TREND_SESSIONS, MARKET_TREND_SLOPE_SESSIONS,
 )
-from macro_portfolio_dashboard.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.base import SubSignal, share_at_or_below
 
 
 def drawdown_series(closes: pd.Series) -> pd.Series:

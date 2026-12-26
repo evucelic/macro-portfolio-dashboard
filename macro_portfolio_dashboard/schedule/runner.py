@@ -40,13 +40,12 @@ class MacroCollector:
 
 def _macro_collectors() -> list[MacroCollector]:
     """Collectors in run order, cheapest first, so a browser that won't start costs only FedWatch, which needs it."""
-    from macro_portfolio_dashboard.broker import sync
-    from macro_portfolio_dashboard.collectors import credit, fed_rate, margin_debt, sectors, vix_history, yield_curve
+    from macro_portfolio_dashboard.collectors import credit, fed_rate, ibkr, margin_debt, sectors, vix, yield_curve
 
     return [
         MacroCollector("credit", credit.update_credit_data, credit.demands_refresh),
         MacroCollector("yield_curve", yield_curve.update_yield_curve_data, yield_curve.demands_refresh),
-        MacroCollector("vix_history", vix_history.update_vix_history),
+        MacroCollector("vix_history", vix.update_vix_history),
         MacroCollector("sector", sectors.update_sector_data, sectors.demands_refresh),
         MacroCollector(
             "margin_debt",
@@ -54,8 +53,8 @@ def _macro_collectors() -> list[MacroCollector]:
             margin_debt.demands_refresh,
         ),
         MacroCollector("fed_rate", fed_rate.update_fed_rate_data, fed_rate.demands_refresh),
-        *([MacroCollector(sync.NAME, sync.update, sync.demands_refresh),
-           MacroCollector(sync.HISTORY, sync.backfill, sync.history_due)] if sync.configured() else []),
+        *([MacroCollector(ibkr.NAME, ibkr.update, ibkr.demands_refresh),
+           MacroCollector(ibkr.HISTORY, ibkr.backfill, ibkr.history_due)] if ibkr.configured() else []),
     ]
 
 

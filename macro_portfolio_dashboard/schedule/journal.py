@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from macro_portfolio_dashboard.config import REFRESH_RETRY_BACKOFF
-from macro_portfolio_dashboard.redaction import redact
+from macro_portfolio_dashboard.logs import redact
 
 
 log = logging.getLogger(__name__)

@@ -11,14 +11,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from macro_portfolio_dashboard import config
-from macro_portfolio_dashboard.analysis import checklist_log
-from macro_portfolio_dashboard.broker import sync as broker_sync
+from macro_portfolio_dashboard.collectors import ibkr
 from macro_portfolio_dashboard.portfolio import account as acct, plan as portfolio_plan, quotes as personal_quotes
 from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 from macro_portfolio_dashboard.schedule import market_hours, runner
-from macro_portfolio_dashboard.signals import readings
+from macro_portfolio_dashboard.signals import checklist_log, readings
 from macro_portfolio_dashboard.signals.readings import Readings, compute_signal
-from macro_portfolio_dashboard.telegram_bot import pushes, render, transport
+from macro_portfolio_dashboard.telegram_bot import jobs, pushes, transport
 
 log = logging.getLogger(__name__)
 
@@ -89,11 +88,6 @@ def report_result(result: Readings | None, error: Exception | None, cached: Read
     return cached
 
 
-def _push_button() -> dict | None:
-    from macro_portfolio_dashboard.web import jobs
-    return jobs.open_button("markets")
-
-
 def handle_tick(result: Readings | None, error: Exception | None, now: datetime | None = None) -> None:
     """Called by runner.run_forever() after every tick attempt."""
     now = now.astimezone(timezone.utc) if now else _utc_now()
@@ -117,7 +111,7 @@ def handle_tick(result: Readings | None, error: Exception | None, now: datetime 
     # Marked reported only once delivered, so an outage delays the notice instead of losing it.
     journal = runner.macro_journal()
     for name, failure in journal.unreported_failures(now_et):
-        if transport.send(render.refresh_failures([(name, failure)]), silent=True):
+        if transport.send(transport.refresh_failures([(name, failure)]), silent=True):
             journal.mark_reported(name, now_et)
 
     if result is None:
@@ -125,25 +119,25 @@ def handle_tick(result: Readings | None, error: Exception | None, now: datetime 
     with _lock:
         seen = _state.seen
     heading, after = _decide(seen, result, now)
-    if not heading or transport.send(heading.strip(), _push_button()):
+    if not heading or transport.send(heading.strip(), jobs.open_button("markets")):
         with _lock:
             _state.seen = after
 
 
 def _read_account(store) -> list[str]:
     """Read IBKR now if the stored statement is behind; the failure, if any, as a note."""
-    if not broker_sync.configured() or not broker_sync.demands_refresh(store):
+    if not ibkr.configured() or not ibkr.demands_refresh(store):
         return []
     with readings.SIGNAL_LOCK:
-        failed = runner.refresh_macro(force=True, only=(broker_sync.NAME,))
+        failed = runner.refresh_macro(force=True, only=(ibkr.NAME,))
     return [f"IBKR read failed ({error.splitlines()[0][:120]}); showing the statement through "
             f"{store.account().get('statement_to', 'none')}" for _, error in failed]
 
 
 def _account(store, notes) -> acct.Account:
     """A full account read that refreshes every price cache the dashboard reads."""
-    left = broker_sync.token_days_left(_utc_now().date())
-    if left is not None and left <= broker_sync.TOKEN_WARNING_DAYS:
+    left = ibkr.token_days_left(_utc_now().date())
+    if left is not None and left <= ibkr.TOKEN_WARNING_DAYS:
         notes.append(f"IBKR token expires in {left} days: generate a new one and update IBKR_FLEX_TOKEN")
     with ThreadPoolExecutor(max_workers=5) as pool:
         pending = {name: pool.submit(getattr(personal_quotes, name), store)
@@ -176,12 +170,10 @@ def _account(store, notes) -> acct.Account:
 
 def start() -> None:
     try:
-        from macro_portfolio_dashboard.web import jobs as dashboard
-        dashboard.start(_get_portfolio_store, lambda store: _account(store, _read_account(store)))
+        jobs.start(_get_portfolio_store, lambda store: _account(store, _read_account(store)))
     except Exception:
         log.exception("Dashboard jobs could not start")
 
 
 def stop() -> None:
-    from macro_portfolio_dashboard.web import jobs as dashboard
-    dashboard.stop()
+    jobs.stop()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import os
 import threading
@@ -10,11 +11,25 @@ import time
 import requests
 from dotenv import load_dotenv
 
-from macro_portfolio_dashboard.redaction import redact_strings
+from macro_portfolio_dashboard.logs import redact_strings
 
 load_dotenv()
 
 log = logging.getLogger(__name__)
+
+
+def esc(text: str) -> str:
+    return html.escape(text, quote=False)
+
+
+def minus(text: str) -> str:
+    """Typographic minus for signed figures."""
+    return text.replace("-", "−")
+
+
+def refresh_failures(failed: list[tuple[str, str]]) -> str:
+    lines = "\n".join(f"• {esc(name)}: {esc(str(error).splitlines()[0][:160])}" for name, error in failed)
+    return f"⚠️ <b>Refresh failed</b>\n{lines}"
 
 
 def chat_id() -> str:

@@ -1,17 +1,5 @@
-.venv/
-data/
-.git/
-__pycache__/
-.env
-
-.pytest_cache/
+# the image holds the package and its pinned dependencies, nothing else
+*
+!macro_portfolio_dashboard/
+!requirements.txt
 **/__pycache__/
-.aws/
-.ssh/
-.agents/
-.codex/
-CLAUDE.md
-data-server/
-.impeccable/
-docs/
-*.md

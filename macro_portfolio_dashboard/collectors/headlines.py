@@ -1,20 +1,16 @@
 """Headlines from central banks, data agencies and market desks, kept with when we first saw them.
 
-Feeds are RSS, Atom or RDF; the Fed's JSON indices and Wikipedia's daily Current events pages fill the past.
-A row is never rewritten: first_seen is what a chart may use without hindsight.
+Feeds are RSS, Atom or RDF. A row is never rewritten: first_seen is what a chart may use without hindsight.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import html
-import json
 import logging
 import re
 import sqlite3
-import time
 import xml.etree.ElementTree as ET
-from zoneinfo import ZoneInfo
 
 import requests
 
@@ -91,7 +87,7 @@ def connect(path=None) -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS items (
             key TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL, summary TEXT, url TEXT,
             published_at TEXT, precision TEXT, first_seen TEXT NOT NULL, category TEXT, tier INTEGER, region TEXT,
-            taxonomy INTEGER, backfill INTEGER DEFAULT 0);
+            taxonomy INTEGER);
         CREATE INDEX IF NOT EXISTS items_published ON items(published_at);
         CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, polled_at TEXT, ok INTEGER, error TEXT, newest TEXT,
             etag TEXT, modified TEXT);
@@ -153,7 +149,7 @@ def _key(source: str, item: dict) -> str:
     return url or f"{source}|{item['title'].lower()}|{item['published_at'] and item['published_at'].date()}"
 
 
-def store(db, source: str, items: list[dict], now: datetime, category="other", region="global", backfill=False) -> int:
+def store(db, source: str, items: list[dict], now: datetime, category="other", region="global") -> int:
     """Insert unseen items; returns how many were new. A seen item keeps its first row untouched."""
     rows = []
     for item in items:
@@ -161,10 +157,12 @@ def store(db, source: str, items: list[dict], now: datetime, category="other", r
         published = item.get("published_at")
         rows.append((_key(source, item), source, item["title"], item.get("summary", ""), item.get("url", ""),
                      published.isoformat() if published else None, item.get("precision"), now.isoformat(),
-                     cat, tier, reg, TAXONOMY, int(backfill)))
+                     cat, tier, reg, TAXONOMY))
     before = db.total_changes
     with db:
-        db.executemany("INSERT OR IGNORE INTO items VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        # named columns: older databases have one more
+        db.executemany("""INSERT OR IGNORE INTO items (key, source, title, summary, url, published_at, precision, first_seen,
+            category, tier, region, taxonomy) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
     return db.total_changes - before
 
 
@@ -228,77 +226,3 @@ def between(start: datetime, end: datetime, path=None, max_tier: int = 3) -> lis
         if item["tier"] <= max_tier:
             result.append({**item, "published_at": datetime.fromisoformat(item["published_at"])})
     return result
-
-
-def status(path=None) -> list[dict]:
-    db = connect(path)
-    try:
-        return [dict(row) for row in db.execute("SELECT id, polled_at, ok, error, newest FROM sources ORDER BY id")]
-    finally:
-        db.close()
-
-
-# backfill, run once by hand
-
-ET_ZONE = ZoneInfo("America/New_York")
-
-
-def parse_fed_json(content: bytes) -> list[dict]:
-    """The Fed's press or speech index: dates are New York time."""
-    result = []
-    for row in json.loads(content.decode("utf-8-sig")):
-        try:
-            moment = datetime.strptime(row["d"], "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=ET_ZONE).astimezone(timezone.utc)
-        except (KeyError, ValueError):
-            continue
-        result.append({"title": _clean(row.get("t", ""), 300), "summary": row.get("pt", ""),
-                       "url": "https://www.federalreserve.gov" + row.get("l", ""), "published_at": moment, "precision": "minute"})
-    return result
-
-
-def _wiki_text(line: str) -> str:
-    text = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", line.lstrip("*: "))
-    text = re.sub(r"\[https?://\S+[^\]]*\]", "", text)
-    return re.sub(r"\{\{[^}]*\}\}|<ref[^>]*>.*?</ref>|<[^>]+>|'''?|''", "", text).strip()
-
-
-def wikipedia_business(wikitext: str) -> list[str]:
-    """Business items of a Current events day page: the bullets under its business heading, or, on pages
-    without headings (before about 2010), every bullet a market rule recognises."""
-    match = re.search(r"(?:'''|^;\s*)Business and econom\w*(?:''')?[^\n]*\n(.*?)(?=\n'''|\n;|<!--|\Z)", wikitext, re.S | re.M)
-    lines = match.group(1).splitlines() if match else wikitext.splitlines()
-    items = [t for t in (_wiki_text(line) for line in lines if line.lstrip(":").startswith("*")) if len(t) > 20]
-    return items if match else [t for t in items if classify(t)[0] != "other"]
-
-
-def backfill(start: date, end: date, path=None, pause: float = 1.0) -> int:
-    """Fed press and speech indices (2006 on) and Wikipedia business items per day, as of each day's end."""
-    now = datetime.now(timezone.utc)
-    db = connect(path)
-    added = 0
-    session = requests.Session()
-    session.headers["User-Agent"] = config.USER_AGENT
-    try:
-        for sid, url in (("fed_press_index", "https://www.federalreserve.gov/json/ne-press.json"),
-                         ("fed_speech_index", "https://www.federalreserve.gov/json/ne-speeches.json")):
-            items = [i for i in parse_fed_json(session.get(url, timeout=60).content) if start <= i["published_at"].date() <= end]
-            added += store(db, sid, items, now, "fed", "US", backfill=True)
-        day = start
-        while day <= end:
-            title = f"Portal:Current_events/{day.year}_{day:%B}_{day.day}"
-            response = session.get("https://en.wikipedia.org/w/api.php", timeout=30, params={
-                "action": "query", "prop": "revisions", "titles": title, "rvslots": "main", "rvprop": "content|timestamp",
-                "rvlimit": 1, "rvstart": f"{day + timedelta(days=1)}T06:00:00Z", "rvdir": "older", "format": "json", "formatversion": 2})
-            pages = response.json().get("query", {}).get("pages", [])
-            revisions = pages[0].get("revisions", []) if pages else []
-            if revisions:
-                text = revisions[0]["slots"]["main"]["content"]
-                items = [{"title": t[:300], "summary": "", "url": f"https://en.wikipedia.org/wiki/{title}#{i}",
-                          "published_at": datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc), "precision": "day"}
-                         for i, t in enumerate(wikipedia_business(text))]
-                added += store(db, "wikipedia", items, now, "other", "global", backfill=True)
-            day += timedelta(days=1)
-            time.sleep(pause)
-    finally:
-        db.close()
-    return added
