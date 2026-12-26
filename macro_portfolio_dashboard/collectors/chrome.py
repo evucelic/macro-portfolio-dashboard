@@ -11,7 +11,7 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 
 from macro_portfolio_dashboard.config import CHROMEDRIVER_LOG, CHROME_VERBOSE_LOG
-from macro_portfolio_dashboard.redaction import public_env
+from macro_portfolio_dashboard.logs import public_env
 
 # one at a time, the container is small
 HEAVY_WORK_LOCK = threading.RLock()

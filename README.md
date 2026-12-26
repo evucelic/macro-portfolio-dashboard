@@ -6,8 +6,8 @@ Personal dashboard for my ETF portfolio and a few market indicators. It's a Tele
 
 <p>
   <img src="docs/demo.gif" width="270" alt="Clicking through the dashboard">
-  <img src="docs/home.png" width="270" alt="Home tab">
-  <img src="docs/portfolio.png" width="270" alt="Portfolio tab">
+  <img src="docs/markets.png" width="270" alt="Returns by index and period, in the dark theme">
+  <img src="docs/goals.png" width="270" alt="A savings goal with its forecast range">
 </p>
 
 - portfolio, trades and tax from Interactive Brokers

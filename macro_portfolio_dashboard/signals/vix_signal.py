@@ -2,11 +2,11 @@
 
 import pandas as pd
 
-from macro_portfolio_dashboard.analysis.context import describe
-from macro_portfolio_dashboard.collectors.vix_history import with_long_history
-from macro_portfolio_dashboard.collectors.vix import _vix_session_is_current, daily_history, get_latest_vix, load_latest_cached_vix, vix_change_pct
+from macro_portfolio_dashboard.collectors.vix import (
+    _vix_session_is_current, daily_history, get_latest_vix, load_latest_cached_vix, vix_change_pct, with_long_history,
+)
 from macro_portfolio_dashboard.config import VIX_CSV, VIX_OPTIMISTIC, VIX_SOFT, VIX_STRONG
-from macro_portfolio_dashboard.signals.base import NONE, SOFT, STRONG, SubSignal
+from macro_portfolio_dashboard.signals.base import NONE, SOFT, STRONG, SubSignal, describe
 
 
 def _change_suffix(change: float | None) -> str:

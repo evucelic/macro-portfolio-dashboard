@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import pandas as pd
 
-from macro_portfolio_dashboard.analysis.context import describe
 from macro_portfolio_dashboard.collectors.credit import credit_history
 from macro_portfolio_dashboard.config import (
     CREDIT_CHANGE_SESSIONS, CREDIT_MAX_OBSERVATION_AGE_DAYS, CREDIT_STRESS_MIN_OBS,
     CREDIT_STRESS_PERCENTILE, CREDIT_STRESS_WINDOW,
 )
-from macro_portfolio_dashboard.signals.base import SubSignal
+from macro_portfolio_dashboard.signals.base import SubSignal, describe
 
 
 def score(asof: pd.Timestamp | None = None) -> SubSignal:
