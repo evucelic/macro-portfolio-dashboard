@@ -59,6 +59,8 @@ main { max-width: 640px; margin: 0 auto; }
 .chart { position: relative; margin-top: 12px; }
 .chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .readout { display: flex; justify-content: space-between; gap: 10px; min-height: 22px; font-size: 14px; color: var(--ink-2); align-items: baseline; }
+.readout > :first-child, .readout .k { white-space: nowrap; }
+.readout > :last-child { text-align: right; }
 .readout b { color: var(--ink); font-weight: 600; }
 .readout .k { display: inline-flex; align-items: baseline; gap: 5px; margin-left: 10px; }
 .readout .k:first-child { margin-left: 0; }
