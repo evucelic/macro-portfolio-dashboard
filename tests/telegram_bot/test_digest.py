@@ -29,10 +29,11 @@ def test_refresh_failures_lists_each_collector_and_escapes_it():
     assert "Refresh failed" in block and "fed_rate" in block and "&lt;503&gt;" in block
 
 
-def test_the_close_is_due_once_after_half_past_ten():
-    assert not digest.close_due(at(TODAY, 22, 29), None)
-    assert digest.close_due(at(TODAY, 22, 30), "2026-12-17")
-    assert not digest.close_due(at(TODAY, 23, 0), "2026-12-18")
+def test_the_daily_is_due_once_in_the_morning_and_not_after_a_later_restart():
+    assert not digest.daily_due(at(TODAY, 7, 29), None)
+    assert digest.daily_due(at(TODAY, 7, 30), "2026-12-17")
+    assert not digest.daily_due(at(TODAY, 8, 0), "2026-12-18")
+    assert not digest.daily_due(at(TODAY, 18, 0), "2026-12-17")
 
 
 def test_reviews_come_on_sunday_and_the_first_evening_once_each():
@@ -44,20 +45,45 @@ def test_reviews_come_on_sunday_and_the_first_evening_once_each():
 
 def test_cash_on_the_account_is_an_event_with_its_plan():
     found = digest.events(home(buy={"basis": "cash", "amount": 1043., "chosen": {
-        "orders": [{"symbol": "VUAA", "quantity": 3}, {"symbol": "AVWS", "quantity": 1}], "spent": 1012.}}), TODAY)
+        "orders": [{"symbol": "VUAA", "quantity": 3}, {"symbol": "AVWS", "quantity": 1}], "spent": 1012., "fees": 3.03}}), TODAY)
     assert [(e.key, e.view) for e in found] == [("cash", "home")]
-    assert found[0].text == "Cash €1,043 · plan 3 VUAA, 1 AVWS €1,012"
+    assert found[0].text == "<b>Cash €1,043</b>\nPlan 3 VUAA, 1 AVWS · €1,012 · fees €3.03"
 
 
 def test_the_usual_deposit_plan_alone_is_not_an_event():
     assert digest.events(home(), TODAY) == []
 
 
-def test_a_move_is_news_for_three_days_and_carries_its_headline():
-    move = {"name": "VUAA", "t": "2026-12-16", "z": -2.44, "r": -.028, "headlines": [{"title": "Fed signals fewer cuts", "url": ""}]}
-    found = digest.events(home(moves=[move, move | {"t": "2026-12-14"}]), TODAY)
-    assert [e.key for e in found] == ["move:VUAA:2026-12-16"]
-    assert found[0].text == "VUAA −2.8% on 16 Dec (−2.4σ) · Fed signals fewer cuts"
+def moved(priced, day, z):
+    return home(portfolio={"priced": priced, "day": day, "day_z": z, "day_eur": 16700 * day})
+
+
+def test_an_unusual_day_is_announced_once_and_then_only_a_bigger_one_for_a_week():
+    first = digest.move(moved("2026-12-17", -.021, -2.4), {}, TODAY)
+    assert first == {"t": "2026-12-17", "r": -.021}
+    assert digest.move(moved("2026-12-17", -.021, -2.4), first, TODAY) is None
+    assert digest.move(moved("2026-12-21", .019, 2.1), first, date(2026, 12, 22)) is None
+    assert digest.move(moved("2026-12-21", .032, 3.0), first, date(2026, 12, 22)) == {"t": "2026-12-21", "r": .032}
+    assert digest.move(moved("2026-12-24", .019, 2.1), first, date(2026, 12, 25)) == {"t": "2026-12-24", "r": .019}
+
+
+def test_an_ordinary_an_unfinished_and_an_old_day_are_not_moves():
+    assert digest.move(moved("2026-12-17", -.01, -1.9), {}, TODAY) is None
+    assert digest.move(moved("2026-12-18", -.03, -3.1), {}, TODAY) is None   # today's bar is still open
+    assert digest.move(moved("2026-12-11", -.03, -3.1), {}, TODAY) is None
+    assert digest.move(home(portfolio=None), {}, TODAY) is None
+
+
+def funds():
+    days = pd.to_datetime(["2026-11-20", "2026-11-23", "2026-11-27"])
+    return digest.Funds({"VUAA": pd.Series([100., 101., 104.], index=days), "VWCG": pd.Series([60., 61., 59.], index=days)},
+                        {"VUAA": 10., "VWCG": 5.}, frozenset({"VUAA"}), pd.Series([1.10, 1.09, 1.045], index=days))
+
+
+def test_each_fund_is_measured_in_euros_with_the_dollars_part_apart():
+    made, dollar = funds().change(pd.Timestamp("2026-11-23"), pd.Timestamp("2026-11-27"))
+    assert made == {"VUAA": 40., "VWCG": -5.}
+    assert round(dollar, 2) == 52.   # 10 × 104 × (1 − 1.045 / 1.10): the dollar rose 5%, the market itself fell
 
 
 def test_a_lot_turning_tax_free_is_announced_a_week_ahead():
@@ -76,26 +102,58 @@ def test_a_funded_goal_whose_bad_case_falls_short_and_a_near_sale_are_events():
         ("sell:Car:2027-01-10", "Car sale 10 Jan · €6,000 of shares", "goals")]
 
 
-def test_the_close_lists_the_day_then_new_events_then_warnings():
-    vix = SubSignal("vix", 15.8, "calm", "")
-    spy = SubSignal("market_dip", -.01, "flat", "", metrics={"index_changes": {
-        "SPY": {"changes": [.006, .01, -.01]}, "EURO50": {"changes": [-.002, 0, 0]}}})
-    event = digest.Event("cash", "Cash €1,043", "home")
-    text = digest.close(home(issues=["EUR/USD refresh failed"]), assess([vix, spy]), [event], TODAY)
+def closes(*values, end="2026-12-17"):
+    return pd.Series(values, index=pd.bdate_range(end=end, periods=len(values)))
+
+
+def test_the_daily_puts_the_close_then_markets_odds_stories_and_dates():
+    # Thursday the 17th: the week is measured from Friday the 11th.
+    series = {"S&P 500": closes(7300., 7373., 7350., 7340., 7446.7), "US 10y": closes(4.98, 5.0, 5.01, 5.02, 5.06),
+              "VIX": closes(20.1, 19., 18., 18.4, 17.5), "EUR/USD": closes(1.07, 1.07, 1.07, 1.07, 1.0593),
+              "Brent": closes(90., 91., 92., 93., end="2026-12-16")}
+    news = {"closing": {"title": "Stocks surge as tech powers rally", "url": "https://example.test/a?b=1&c=2"},
+            "stories": [{"title": "ECB raises rates & more", "url": "javascript:x", "source": "CNBC"}], "failed": ["WSJ"]}
+    text = digest.daily(date(2026, 12, 17), TODAY, series, ["Fed 27 Jan: hold 15%, hike 85%"], news,
+                        ([(TODAY, "US jobs"), (date(2026, 12, 30), "Fed minutes")], ["ECB"]), ["IBKR token expires in 9 days"])
     assert text.split("\n") == [
-        "<b>€24,310</b> +€182 (+0.8%) · week +1.4% · YTD +11.2%",
-        "S&P 500 +0.6% · Euro50 −0.2% · VIX 15.8",
+        "<b>Thu 17 Dec</b>",
+        '<a href="https://example.test/a?b=1&amp;c=2">Stocks surge as tech powers rally</a>',
         "",
-        "Cash €1,043",
-        "⚠️ EUR/USD refresh failed"]
+        "<pre>         Last   Day  Week",
+        "S&amp;P 500 7,447 +1.5% +2.0%",
+        "US 10y  5.06%  +4bp  +8bp",
+        "VIX      17.5  −0.9  −2.6",
+        "EUR/USD 1.059 −1.0% −1.0%",
+        "Brent    93.0 +1.1% +3.3%</pre>",
+        "no Nasdaq 100 · no Euro50 · Brent to 16 Dec · no Gold",
+        "",
+        "Fed 27 Jan: hold 15%, hike 85%",
+        "",
+        "• ECB raises rates &amp; more · CNBC",
+        "",
+        "Next: US jobs today · Fed minutes 30 Dec",
+        "",
+        "⚠️ IBKR token expires in 9 days",
+        "⚠️ No dates: ECB failed"]
 
 
-def test_the_close_names_the_price_date_when_it_is_not_today():
-    p = home()["portfolio"] | {"priced": "2026-12-17"}
-    assert "· prices 17 Dec" in digest.close(home(portfolio=p), None, [], TODAY)
+def odds(at, meeting, horizon, cut, hold, hike):
+    return {"fetched_at": at, "meeting_date": meeting, "horizon": horizon, "prob_ease": cut, "prob_no_change": hold, "prob_hike": hike}
 
 
-def _review(period, cutoff, holdings=None):
+def test_fed_odds_compare_a_meeting_with_itself_a_week_before():
+    history = pd.DataFrame([
+        odds("2026-12-10T21:00:00+00:00", "2027-01-27", "nearest", 0., .40, .60),
+        odds("2026-12-10T21:00:00+00:00", "2027-05-05", "six_month", .1, .20, .70),
+        odds("2026-12-16T21:00:00+00:00", "2027-01-27", "nearest", 0., .30, .70),
+        odds("2026-12-17T21:00:00+00:00", "2027-01-27", "nearest", .01, .15, .84),
+        odds("2026-12-17T21:00:00+00:00", "2027-06-09", "six_month", 0., .02, .98)])   # a new meeting: nothing to compare
+    assert digest.fed_odds(history, TODAY) == ["Fed 27 Jan: hold 15%, hike 84% · week ago 40%, 60%", "Fed 9 Jun: hike 98%"]
+    assert digest.fed_odds(history, date(2026, 12, 21))[-1] == "Fed 9 Jun: hike 98% · odds of 17 Dec"
+    assert digest.fed_odds(None, TODAY) == []
+
+
+def _review(period, cutoff, holdings=None, held=None):
     days = pd.bdate_range("2025-12-01", "2026-11-30").drop(pd.Timestamp("2026-11-26"))  # Thanksgiving
     spy = pd.Series(100., index=days)
     spy[pd.Timestamp("2025-12-31")] = 80.   # year base
@@ -103,7 +161,7 @@ def _review(period, cutoff, holdings=None):
     spy[pd.Timestamp("2026-11-20")] = 95.   # the previous week's last close
     spy[pd.Timestamp("2026-11-27")] = 104.5
     market = SubSignal("market_dip", -.05, "flat", "", history=pd.DataFrame({"SPY": spy}))
-    return digest.review(assess([market]), holdings, 24310., period, cutoff)
+    return digest.review(assess([market]), holdings, 24310., period, cutoff, held)
 
 
 def test_the_week_review_measures_each_column_from_a_fixed_start():
@@ -120,3 +178,14 @@ def test_the_month_review_stops_at_the_month_end():
     text = _review("month", date(2026, 10, 31))
     assert text.startswith("<b>October 2026</b>")
     assert "S&amp;P 500 −10.0% +12.5%  —" in text  # no close from 12 months earlier
+
+
+def test_the_week_review_opens_with_what_each_fund_made():
+    lines = _review("week", date(2026, 11, 29), held=funds()).split("\n")
+    assert lines[1:3] == ["<b>+€35</b> · VUAA +€40 · VWCG −€5", "of which dollar +€52"]
+
+
+def test_the_euros_of_a_review_stop_on_the_same_day_as_its_percentages():
+    mix = pd.Series([1300., 1310., 1330.], index=pd.to_datetime(["2026-11-20", "2026-11-23", "2026-11-26"]))
+    lines = _review("week", date(2026, 11, 29), mix, funds()).split("\n")
+    assert lines[1] == "<b>+€15</b> · VUAA +€10 · VWCG +€5"   # the mix ends on the 23rd

@@ -102,7 +102,8 @@ def _fetch(symbol: str) -> tuple[pd.Series, dict]:
                     "name": meta.get("longName") or meta.get("shortName")}
 
 
-def refresh(store, now: datetime | None = None, symbols: list[str] | None = None, fetch=_fetch) -> list[str]:
+def refresh(store, now: datetime | None = None, symbols: list[str] | None = None, fetch=_fetch, ttl: float = TTL_SEC) -> list[str]:
+    """Returns the symbols that failed."""
     now = now or datetime.now(timezone.utc)
     failed = []
     currencies = set()
@@ -110,7 +111,7 @@ def refresh(store, now: datetime | None = None, symbols: list[str] | None = None
         cached = store.quote(key(symbol))
         if cached and cached.get("currency"):
             currencies.add(cached["currency"])
-        if cached and 0 <= (now - pd.Timestamp(cached["retrieved_at"])).total_seconds() < TTL_SEC:
+        if cached and 0 <= (now - pd.Timestamp(cached["retrieved_at"])).total_seconds() < ttl:
             continue
         try:
             closes, meta = fetch(symbol)

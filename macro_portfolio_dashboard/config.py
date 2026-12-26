@@ -98,7 +98,6 @@ CREDIT_MAX_OBSERVATION_AGE_DAYS = 7  # days, for weekends and holidays
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
 TICK_INTERVAL_SEC = 3600  # 1h
 DAILY_REPORT_HOUR_CT = 20  # 8pm Central, when macro data is refreshed and the checklist is logged
-PUSH_CONFIRM_SEC = 2 * 3600
 
 # limits for a small server
 LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))

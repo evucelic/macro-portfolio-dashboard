@@ -1,10 +1,11 @@
+"""What the bot does each hour: the evening refresh, the checklist log and failed refreshes."""
 from __future__ import annotations
 
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 from macro_portfolio_dashboard import config
 from macro_portfolio_dashboard.collectors import ibkr
@@ -13,7 +14,7 @@ from macro_portfolio_dashboard.portfolio.store import PortfolioStore
 from macro_portfolio_dashboard.schedule import market_hours, runner
 from macro_portfolio_dashboard.signals import checklist_log, readings
 from macro_portfolio_dashboard.signals.readings import Readings, compute_signal
-from macro_portfolio_dashboard.telegram_bot import jobs, pushes, transport
+from macro_portfolio_dashboard.telegram_bot import jobs, transport
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +22,6 @@ log = logging.getLogger(__name__)
 @dataclass
 class _State:
     last_result: Readings | None = None
-    seen: pushes.Seen = pushes.Seen()
     last_report_date: date | None = None
 
 
@@ -41,11 +41,6 @@ def _get_portfolio_store():
         if _portfolio_store is None:
             _portfolio_store = PortfolioStore()
         return _portfolio_store
-
-
-def _decide(seen, result, now):
-    heading, after = pushes.decide(seen, result, now.astimezone(market_hours.CT).date())
-    return pushes.confirm(seen, heading, after, now, timedelta(seconds=config.PUSH_CONFIRM_SEC))
 
 
 def _etf_closes(now: datetime) -> dict:
@@ -99,22 +94,12 @@ def handle_tick(result: Readings | None, error: Exception | None, now: datetime 
                 _state.last_report_date = now.astimezone(market_hours.CT).date()
                 _state.last_result = reported
             _log_session(reported, now)
-            result = reported
 
     # marked only after it's sent
     journal = runner.macro_journal()
     for name, failure in journal.unreported_failures(now_et):
         if transport.send(transport.refresh_failures([(name, failure)]), silent=True):
             journal.mark_reported(name, now_et)
-
-    if result is None:
-        return
-    with _lock:
-        seen = _state.seen
-    heading, after = _decide(seen, result, now)
-    if not heading or transport.send(heading.strip(), jobs.open_button("markets")):
-        with _lock:
-            _state.seen = after
 
 
 def _read_account(store) -> list[str]:
